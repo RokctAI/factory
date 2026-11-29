@@ -1,0 +1,204 @@
+name: SDK Code Graph
+
+# Code graph for a PRIVATE SDK repo, run on free public-repo minutes.
+# Builds a graphify knowledge graph of the repo's main from code only (no
+# model, no tokens) and pushes it to that repo's `graph` branch. The branch
+# holds only the graph, never code, and is never merged. Sessions fetch it to
+# look up callers, implementers and links instead of searching files.
+#
+# Triggers:
+#   workflow_dispatch    inputs repo. The PR verifier runs this after each
+#                        merge to an SDK repo, and when a session asks:
+#                        gh workflow run sdk_graph.yml -R RokctAI/factory -f repo=RokctAI/<repo>
+#   repository_dispatch  event_type sdk-graph, client_payload {repo}
+#
+# This repository is public. The graph describes private code, so it is
+# pushed only to the private repo. Never print it, summarise its contents,
+# upload it as an artifact or cache it here (see leak_guard.yml).
+#
+# Secrets: MONOREPO_PAT must be set on RokctAI/factory. Values are never printed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "SDK repo to graph, owner/name (RokctAI only, must carry .rokct/config/is_sdk)"
+        required: true
+        type: string
+  repository_dispatch:
+    types: [sdk-graph]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-graph-${{ github.event.client_payload.repo || inputs.repo }}
+  cancel-in-progress: true
+
+env:
+  # Pinned so a graphify release cannot change what runs on private code.
+  GRAPHIFY_VERSION: "0.9.123"
+
+jobs:
+  graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # Untrusted values go through env, never directly into the script.
+      - name: Resolve target repo
+        id: allow
+        env:
+          PAYLOAD_REPO: ${{ github.event.client_payload.repo }}
+          INPUT_REPO: ${{ inputs.repo }}
+        run: |
+          repo="${PAYLOAD_REPO:-${INPUT_REPO:-}}"
+          if ! printf '%s' "$repo" | grep -Eq '^RokctAI/[A-Za-z0-9._-]+$'; then
+            echo "Rejected: target must be RokctAI/<name>."
+            exit 1
+          fi
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+          echo "Target: $repo"
+
+      - name: Check MONOREPO_PAT is set
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "MONOREPO_PAT is not set on this repository. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "MONOREPO_PAT is set."
+
+      # Same discovery rule as sdk_compliance.yml: an SDK repo is one whose
+      # main carries .rokct/config/is_sdk. Checked before any clone.
+      - name: Require SDK marker
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          REPO: ${{ steps.allow.outputs.repo }}
+        run: |
+          if ! gh api "repos/$REPO/contents/.rokct/config/is_sdk?ref=main" --silent 2>/dev/null; then
+            echo "Rejected: $REPO has no .rokct/config/is_sdk on main."
+            exit 1
+          fi
+          echo "SDK marker present."
+
+      - name: Checkout SDK repo main
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.allow.outputs.repo }}
+          token: ${{ secrets.MONOREPO_PAT }}
+          ref: main
+          path: sdk
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Skip if the graph already matches main
+        id: fresh
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          REPO: ${{ steps.allow.outputs.repo }}
+        run: |
+          sha=$(git -C sdk rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          built=$(gh api "repos/$REPO/contents/SOURCE.json?ref=graph" --jq '.content' 2>/dev/null \
+            | base64 -d 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("main_sha",""))' 2>/dev/null || true)
+          if [ "$built" = "$sha" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Graph already built from main ${sha:0:8}."
+          fi
+
+      - name: Install graphify
+        if: steps.fresh.outputs.skip != 'true'
+        run: python3 -m pip install --quiet "graphifyy==$GRAPHIFY_VERSION"
+
+      # Code only: `graphify update` parses the code and never calls a model.
+      # Its output is counts and file-type warnings; send it to a file so no
+      # private path or symbol can reach the public log.
+      - name: Build the graph (code only)
+        if: steps.fresh.outputs.skip != 'true'
+        working-directory: sdk
+        run: |
+          set -euo pipefail
+          unset ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY GOOGLE_API_KEY
+          if ! graphify update . --force > "$RUNNER_TEMP/graphify.log" 2>&1; then
+            echo "graphify failed (log kept private)."
+            exit 1
+          fi
+          test -s graphify-out/graph.json
+          echo "Graph built."
+
+      # Fresh single commit each time: the branch is generated, so it keeps no
+      # history and stays small. Files over GitHub's 100 MB limit stop the run.
+      - name: Push to the graph branch
+        id: push
+        if: steps.fresh.outputs.skip != 'true'
+        env:
+          TOKEN: ${{ secrets.MONOREPO_PAT }}
+          REPO: ${{ steps.allow.outputs.repo }}
+          SHA: ${{ steps.fresh.outputs.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/graph"
+          mkdir -p "$out"
+          for f in graph.json graph.html GRAPH_REPORT.md manifest.json; do
+            if [ -f "sdk/graphify-out/$f" ]; then cp "sdk/graphify-out/$f" "$out/"; fi
+          done
+          if find "$out" -type f -size +95M | grep -q .; then
+            echo "A graph file is over 95 MB; GitHub would refuse it. Stopping."
+            exit 1
+          fi
+          read -r nodes edges <<< "$(python3 -c 'import json,sys; g=json.load(open(sys.argv[1])); print(len(g.get("nodes",[])), len(g.get("links", g.get("edges",[]))))' "$out/graph.json")"
+          python3 - "$out/SOURCE.json" <<PY
+          import json, sys, datetime
+          json.dump({"repo": "$REPO", "main_sha": "$SHA", "graphify": "$GRAPHIFY_VERSION",
+                     "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                     "nodes": $nodes, "edges": $edges}, open(sys.argv[1], "w"), indent=2)
+          PY
+          cat > "$out/README.md" <<'MD'
+          # Code graph of main
+
+          Generated by RokctAI/factory (sdk_graph.yml) from code only. Never merge
+          this branch and never edit it by hand. `SOURCE.json` names the main commit
+          it was built from.
+
+          Read it from a clone of this repo:
+
+              git fetch origin graph:refs/remotes/origin/graph
+              git show origin/graph:graph.json > /tmp/graph.json
+              pip install graphifyy
+              graphify explain "<symbol>" --graph /tmp/graph.json
+              graphify query "<question>" --graph /tmp/graph.json
+          MD
+          cd "$out"
+          git init -q -b graph
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "graph: main ${SHA:0:8} [skip ci]"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${REPO}.git" HEAD:refs/heads/graph
+          echo "nodes=$nodes" >> "$GITHUB_OUTPUT"
+          echo "edges=$edges" >> "$GITHUB_OUTPUT"
+          echo "Pushed graph for main ${SHA:0:8}."
+
+      # Counts only: no file names, symbols or report text.
+      - name: Job summary
+        if: always()
+        env:
+          REPO: ${{ steps.allow.outputs.repo }}
+          SHA: ${{ steps.fresh.outputs.sha }}
+          SKIP: ${{ steps.fresh.outputs.skip }}
+          NODES: ${{ steps.push.outputs.nodes }}
+          EDGES: ${{ steps.push.outputs.edges }}
+        run: |
+          {
+            echo "### SDK code graph"
+            echo "- Repo: \`$REPO\`"
+            echo "- Main: \`${SHA:0:8}\`"
+            if [ "${SKIP:-}" = "true" ]; then
+              echo "- Result: already current"
+            elif [ -n "${NODES:-}" ]; then
+              echo "- Result: pushed to \`graph\` ($NODES nodes, $EDGES edges)"
+            else
+              echo "- Result: failed; see the step that stopped"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
