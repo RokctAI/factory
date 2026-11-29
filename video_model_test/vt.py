@@ -29,7 +29,7 @@ if M == "wan21_1p3b":
     pipe.transformer = WanTransformer3DModel.from_pretrained(R, subfolder="transformer", torch_dtype=torch.float32)
     pipe.vae = AutoencoderKLWan.from_pretrained(R, subfolder="vae", torch_dtype=torch.float32)
     pe, npe = pe.float(), npe.float(); log("loaded")
-    W, H, F, FPS, STEPS = 832, 480, 33, 16, 30
+    W, H, F, FPS, STEPS = 512, 320, 17, 16, 20
     v = pipe(prompt_embeds=pe, negative_prompt_embeds=npe, width=W, height=H, num_frames=F,
              num_inference_steps=STEPS, guidance_scale=5.0, generator=g, callback_on_step_end=step_cb).frames[0]
 elif M == "cogvideox_2b":
@@ -45,7 +45,7 @@ elif M == "cogvideox_2b":
     pipe.vae = AutoencoderKLCogVideoX.from_pretrained(R, subfolder="vae", torch_dtype=torch.float32)
     pipe.vae.enable_tiling(); pipe.vae.enable_slicing()
     pe, npe = pe.float(), npe.float(); log("loaded")
-    W, H, F, FPS, STEPS = 720, 480, 49, 8, 30
+    W, H, F, FPS, STEPS = 720, 480, 25, 8, 20
     v = pipe(prompt_embeds=pe, negative_prompt_embeds=npe, width=W, height=H, num_frames=F,
              num_inference_steps=STEPS, guidance_scale=6.0, use_dynamic_cfg=True, generator=g,
              callback_on_step_end=step_cb).frames[0]
