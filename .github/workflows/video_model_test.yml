@@ -9,7 +9,9 @@ on:
     paths: [video_model_test/**, .github/workflows/video_model_test.yml]
 permissions:
   contents: write
-concurrency: { group: video-model-test-${{ github.ref }}, cancel-in-progress: false }
+concurrency:
+  group: video-model-test-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   gen:
     strategy:
