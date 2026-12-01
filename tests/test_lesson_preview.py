@@ -72,3 +72,17 @@ def test_reel_build_spreads_lines_over_duration():
     assert dur == 23 and len(bd.items) == 2
     assert abs(min(s.start for s in bd.items[1]) - (3 + 10)) < 1e-6
     assert max(s.end for g in bd.items for s in g) <= dur
+
+
+def test_struck_working_turns_red_and_boxed_answer_gets_a_tick():
+    anim = {"duration_seconds": 10.0, "primitives": [
+        {"primitive": "text", "position": {"x": .15, "y": .06}, "latex": "Title", "time": .5},
+        {"primitive": "text", "position": {"x": .05, "y": 1.5}, "latex": "15 x cos 40 = 11,49", "time": 1.0},
+        {"primitive": "line", "from": {"x": .02, "y": 1.53}, "to": {"x": .97, "y": 1.47}, "time": 2.0},
+        {"primitive": "text", "position": {"x": .05, "y": 1.7}, "latex": "c = 19,58 m", "time": 3.0},
+        {"primitive": "rect", "position": {"x": .5, "y": 1.7}, "width": .4, "height": .08, "time": 4.0}]}
+    bd, _, _ = LP.build(anim)
+    first, strike, answer, box = bd.items
+    assert all(s.color == LP.B.RED for s in first + strike)
+    assert all(s.color != LP.B.RED for s in answer)
+    assert LP.B.GREEN in {s.color for s in box} and LP.B.RED not in {s.color for s in box}
