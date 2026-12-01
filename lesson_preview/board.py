@@ -36,6 +36,7 @@ YELLOW = (245, 215, 110)
 GREEN = (150, 215, 140)
 PINK = (240, 150, 150)
 BLUE = (140, 190, 240)
+RED = (240, 100, 95)
 BOARD = (30, 34, 42)
 
 _FONT = HersheyFonts()

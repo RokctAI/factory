@@ -159,31 +159,46 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                 _, wy = to_world(xn, pos.get("y", 0))
                 y = max(wy + h, bottoms.get((band, col), 0) + h * 1.35)
                 x1, y0 = bx + left, y - h
+                n0 = len(strokes)
                 for ln in lines:
                     st, ex = bd.write(ln, bx + left, y, h, colour)
                     strokes += st
                     x1 = max(x1, ex)
                     bottoms[(band, col)] = y + h * .3
                     y += h * 1.4
-                placed.append((band, pos.get("y", 0), (bx + left, y0, x1, y - h * 1.4 + h * .35)))
+                placed.append((band, pos.get("y", 0), (bx + left, y0, x1, y - h * 1.4 + h * .35), strokes[n0:], {"wrong": False}))
             elif kind == "line":
                 a = to_world(p["from"]["x"], p["from"]["y"])
                 b = to_world(p["to"]["x"], p["to"]["y"])
-                strokes += bd.line([a, b], B.CHALK, 2.4, passes=2)
+                hit = struck(placed, p) if len([q for q in ps if q["primitive"] == "line"]) == 1 else None
+                if hit:  # a line crossing a just-written line of text: that working is WRONG
+                    x0, y0, x1, y1 = hit[2]
+                    for st in hit[3]:
+                        st.color = B.RED
+                    hit[4]["wrong"] = True
+                    strokes += bd.line([(x0 - 4, y1 + 2), (x1 + 4, y0 - 2)], B.RED, 3)
+                    strokes += cross(bd, x1 + 14, (y0 + y1) / 2)
+                else:
+                    strokes += bd.line([a, b], B.CHALK, 2.4, passes=2)
             elif kind == "rect":
                 wn, hn = p.get("width", 0), p.get("height", 0)
                 if wn >= .99 and hn >= .99:
                     continue  # the scene's camera frame, not content
                 ry = p["position"]["y"]
                 near = [q for q in placed if q[0] == int(ry // 1)]
+                colour, mark = B.GREEN, tick
                 if near:  # Manim's SurroundingRectangle: box the text it surrounds, where it landed
-                    x0, y0, x1, y1 = min(near, key=lambda q: abs(q[1] - ry))[2]
+                    q = min(near, key=lambda q: abs(q[1] - ry))
+                    if q[4]["wrong"]:
+                        colour, mark = B.RED, cross
+                    x0, y0, x1, y1 = q[2]
                     x0, y0, x1, y1 = x0 - 8, y0 - 8, x1 + 8, y1 + 8
                 else:
                     cx, cy = to_world(p["position"]["x"], ry)
                     hw, hh = min(W / 2 - 20, wn * W / 2 + 6), max(14, hn * (BOT - TOP) / 2 + 8)
                     x0, y0, x1, y1 = cx - hw, cy - hh, cx + hw, cy + hh
-                strokes += bd.line([(x0, y0), (x1, y0 - 1), (x1 - 1, y1), (x0 - 1, y1 + 1), (x0 + 2, y0 + 1)], B.GREEN, 2.4, passes=3)
+                strokes += bd.line([(x0, y0), (x1, y0 - 1), (x1 - 1, y1), (x0 - 1, y1 + 1), (x0 + 2, y0 + 1)], colour, 2.4, passes=3)
+                strokes += mark(bd, x1 + 14, (y0 + y1) / 2)
             elif kind == "circle":
                 cx, cy = to_world(p["position"]["x"], p["position"]["y"])
                 r = max(6, float(p.get("radius", .05)) * W)
@@ -197,6 +212,25 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                 st.band = band
             bd.add(strokes, t, window)
     return bd, cams, duration
+
+
+def tick(bd: B.Board, x: float, y: float) -> list:
+    """Green tick beside a boxed (correct) answer."""
+    return bd.line([(x, y), (x + 6, y + 8), (x + 18, y - 12)], B.GREEN, 3)
+
+
+def cross(bd: B.Board, x: float, y: float) -> list:
+    """Red cross beside wrong working."""
+    return bd.line([(x, y - 8), (x + 14, y + 8)], B.RED, 3) + bd.line([(x + 14, y - 8), (x, y + 8)], B.RED, 3)
+
+
+def struck(placed: list, p: dict):
+    """The written text a lone line strikes through (Manim's strike()), if any."""
+    fy, ty = p["from"]["y"], p["to"]["y"]
+    band = int(min(fy, ty) // 1)
+    cands = [q for q in placed if q[0] == band and abs(q[1] - (fy + ty) / 2) < .08
+             and abs(fy - ty) < .2 and abs(p["from"]["x"] - p["to"]["x"]) > .3]
+    return min(cands, key=lambda q: abs(q[1] - (fy + ty) / 2)) if cands else None
 
 
 def camera_fn(cams: list):

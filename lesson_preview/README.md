@@ -37,7 +37,9 @@ lessons main; reel previews go to an agent PR on `bot/reel-board-previews`.
   player's content area (14%-68% of the height, `lesson_player_page.dart`), laid out
   as a snake (right, down, left, down, ...). Steps are a bit shorter than a screen, so
   the edge of earlier work stays in view, dimmed. Camera events pan there over 1.6 s.
-- Colours: band question yellow, working chalk white, labels pink, boxed answers green.
+- Colours carry meaning: band question yellow, working chalk white, labels pink.
+  A boxed answer is green with a green tick. Struck-out working (a lone line through
+  a just-written line, Manim's `strike`) turns red with a red strike and a red cross.
   Reels: `<-` notes become a pink note with an arrow pointing at the line; `Check` lines blue.
 - **The player must match.** Today's Dart player pans straight down in 0.8 s and uses
   its big-newest-line layout. When this layout is agreed, the same rules go into
