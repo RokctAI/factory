@@ -82,9 +82,26 @@ def wrap(bd: B.Board, s: str, h: float, maxw: float) -> list[str]:
     return lines + [cur] if cur else lines
 
 
+# The board is one big scratchpad sheet. Each band gets its own patch, laid out
+# as a snake (right, down, left, down, ...) so the work moves in different
+# directions, and each step is a bit shorter than a screen so the edge of the
+# earlier work stays in view.
+STEP_X = round(W * .9)
+STEP_Y = round(BOT - TOP + 10)
+PAN_S = 1.6
+TEXT_RIGHT = 44  # keep text clear of the next patch's peek
+
+
+def band_origin(k: int) -> tuple[float, float]:
+    row, i = divmod(max(0, k), 2)
+    col = i if row % 2 == 0 else 1 - i
+    return col * STEP_X, row * STEP_Y
+
+
 def to_world(x: float, y: float) -> tuple[float, float]:
     band = int(y // 1)
-    return x * W, band * H + TOP + (y - band) * (BOT - TOP)
+    bx, by = band_origin(band)
+    return bx + x * W, by + TOP + (y - band) * (BOT - TOP)
 
 
 def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
@@ -99,6 +116,7 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
     bd = B.Board(seed)
     bottoms: dict[tuple, float] = {}  # (band, column) -> lowest y written
     title_done = False
+    heads: set[int] = set()  # bands whose first line (the question) is written
     placed: list[tuple] = []  # (band, authored y, (x0, y0, x1, y1)) of each written text
     groups: dict[float, list] = {}
     for p in prims:
@@ -122,28 +140,32 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                     title_done = True
                     continue
                 xn = pos.get("x", 0)
+                bx, _ = band_origin(band)
                 if len(txt) <= 6:  # a label beside a drawing keeps its authored spot
                     _, wy = to_world(xn, pos.get("y", 0))
-                    st, _ = bd.write(txt, max(MARGIN, xn * W - bd.text_width(txt, 20) / 2), wy + 8, 20)
+                    st, _ = bd.write(txt, bx + max(MARGIN, xn * W - bd.text_width(txt, 20) / 2), wy + 8, 20, B.PINK)
                     strokes += st
                     continue
                 col = 1 if xn >= .45 else 0
                 left = MARGIN if col == 0 else max(MARGIN, xn * W)
-                maxw = W - MARGIN - left
+                maxw = W - MARGIN - left - TEXT_RIGHT
+                head = band not in heads
+                heads.add(band)
+                colour = B.YELLOW if head else B.CHALK
                 h = 20.0
                 while h > 14 and len(wrap(bd, txt, h, maxw)) > 2:
                     h -= 1
                 lines = wrap(bd, txt, h, maxw)
                 _, wy = to_world(xn, pos.get("y", 0))
                 y = max(wy + h, bottoms.get((band, col), 0) + h * 1.35)
-                x1, y0 = left, y - h
+                x1, y0 = bx + left, y - h
                 for ln in lines:
-                    st, ex = bd.write(ln, left, y, h)
+                    st, ex = bd.write(ln, bx + left, y, h, colour)
                     strokes += st
                     x1 = max(x1, ex)
                     bottoms[(band, col)] = y + h * .3
                     y += h * 1.4
-                placed.append((band, pos.get("y", 0), (left, y0, x1, y - h * 1.4 + h * .35)))
+                placed.append((band, pos.get("y", 0), (bx + left, y0, x1, y - h * 1.4 + h * .35)))
             elif kind == "line":
                 a = to_world(p["from"]["x"], p["from"]["y"])
                 b = to_world(p["to"]["x"], p["to"]["y"])
@@ -156,12 +178,12 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                 near = [q for q in placed if q[0] == int(ry // 1)]
                 if near:  # Manim's SurroundingRectangle: box the text it surrounds, where it landed
                     x0, y0, x1, y1 = min(near, key=lambda q: abs(q[1] - ry))[2]
-                    x0, y0, x1, y1 = x0 - 8, y0 - 8, min(W - 4, x1 + 8), y1 + 8
+                    x0, y0, x1, y1 = x0 - 8, y0 - 8, x1 + 8, y1 + 8
                 else:
                     cx, cy = to_world(p["position"]["x"], ry)
-                    hw, hh = min(W / 2 - 6, wn * W / 2 + 6), max(14, hn * (BOT - TOP) / 2 + 8)
+                    hw, hh = min(W / 2 - 20, wn * W / 2 + 6), max(14, hn * (BOT - TOP) / 2 + 8)
                     x0, y0, x1, y1 = cx - hw, cy - hh, cx + hw, cy + hh
-                strokes += bd.line([(x0, y0), (x1, y0 - 1), (x1 - 1, y1), (x0 - 1, y1 + 1), (x0 + 2, y0 + 1)], B.YELLOW, 2.4, passes=3)
+                strokes += bd.line([(x0, y0), (x1, y0 - 1), (x1 - 1, y1), (x0 - 1, y1 + 1), (x0 + 2, y0 + 1)], B.GREEN, 2.4, passes=3)
             elif kind == "circle":
                 cx, cy = to_world(p["position"]["x"], p["position"]["y"])
                 r = max(6, float(p.get("radius", .05)) * W)
@@ -170,6 +192,9 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                 cx, cy = to_world(p["position"]["x"], p["position"]["y"])
                 strokes += bd.line([(cx - 2, cy), (cx + 2, cy + 1)], B.CHALK, 5)
         if strokes:
+            band = int(ps[0].get("position", ps[0].get("from", {})).get("y", 0) // 1)
+            for st in strokes:
+                st.band = band
             bd.add(strokes, t, window)
     return bd, cams, duration
 
@@ -177,16 +202,27 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
 def camera_fn(cams: list):
     ease = lambda u: u * u * (3 - 2 * u)
 
-    def top_at(t: float) -> float:
-        y = 0.0
+    def top_at(t: float) -> tuple[float, float]:
+        x = y = 0.0
         for c in cams:
             if t < c["time"]:
                 break
-            dest = (float(c["target"].get("y", .5)) - .5) * H
-            u = min(1.0, (t - c["time"]) / .8)
-            y = y + (dest - y) * ease(u) if u < 1 else dest
-        return y
+            dx, dy = band_origin(int(float(c["target"].get("y", .5)) // 1))
+            u = min(1.0, (t - c["time"]) / PAN_S)
+            x, y = (x + (dx - x) * ease(u), y + (dy - y) * ease(u)) if u < 1 else (dx, dy)
+        return x, y
     return top_at
+
+
+def band_fn(cams: list):
+    """The band the camera is on (or heading to): earlier patches show dimmed."""
+    def band_at(t: float) -> int:
+        k = 0
+        for c in cams:
+            if t >= c["time"]:
+                k = int(float(c["target"].get("y", .5)) // 1)
+        return k
+    return band_at
 
 
 def scale_to(anim: dict, audio_seconds: float) -> dict:
@@ -218,9 +254,10 @@ def render_folder(folder: Path, fps=8, force=False, audio_seconds=None, max_seco
     if audio_seconds:
         anim = scale_to(anim, audio_seconds)
     bd, cams, duration = build(anim)
-    frames = bd.render(folder / "preview.gif", (W, H), duration + 1.5, fps, camera_fn(cams), B.phone_chrome, max_seconds=max_seconds)
+    frames = bd.render(folder / "preview.gif", (W, H), duration + 1.5, fps, camera_fn(cams), B.phone_chrome,
+                       max_seconds=max_seconds, active_band=band_fn(cams))
     meta = {"export_sha256": sha, "clock": "audio" if audio_seconds else "scene", "duration_seconds": round(duration, 2),
-            "fps": fps, "frames": frames, "size": [W, H], "renderer": "factory/lesson_preview v1"}
+            "fps": fps, "frames": frames, "size": [W, H], "renderer": "factory/lesson_preview v2"}
     meta_p.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return f"rendered {frames} frames"
 

@@ -15,7 +15,7 @@
 font), sketchy multi-pass strokes, chalk grain, and frame writing.
 
 A board is a list of timed strokes in world pixels. `Board.render()` plays them
-through a camera (vertical pans only, like the app's band camera) and writes a GIF.
+through a camera that pans across the sheet in any direction and writes a GIF.
 """
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ CHALK = (238, 238, 230)
 YELLOW = (245, 215, 110)
 GREEN = (150, 215, 140)
 PINK = (240, 150, 150)
+BLUE = (140, 190, 240)
 BOARD = (30, 34, 42)
 
 _FONT = HersheyFonts()
@@ -66,6 +67,7 @@ class Stroke:
     start: float = 0.0
     end: float = 0.0
     kind: str = "w"  # w = writing, d = drawing
+    band: int = 0  # which patch of the sheet it belongs to
 
 
 @dataclass
@@ -163,13 +165,16 @@ class Board:
 
     # ---- rendering ------------------------------------------------------
     def render(self, out_gif: Path, size=(390, 844), duration=10.0, fps=8, camera=None,
-               chrome=None, ss=2, max_seconds=None, gif_width=None):
-        """camera(t) -> world y of the screen top. chrome(draw, ss) draws fixed overlays."""
+               chrome=None, ss=2, max_seconds=None, gif_width=None, active_band=None, dim=.3):
+        """camera(t) -> world (x, y) of the screen's top-left (a bare number means y, x=0).
+        chrome(draw, ss, W, H) draws fixed overlays."""
         W, H = size
         camera = camera or (lambda t: 0.0)
         strokes = sorted((s for g in self.items for s in g), key=lambda s: s.start)
-        world_h = int(max([H] + [max(y for _, y in s.pts) + 40 for s in strokes]))
-        world = Image.new("L", (W * ss, world_h * ss), 0)  # finished strokes, per colour
+        xs = [x for s in strokes for x, _ in s.pts] or [0]
+        ys = [y for s in strokes for _, y in s.pts] or [0]
+        ox, oy = min(0, min(xs)) - 40, min(0, min(ys)) - 40  # world origin of the stroke canvas
+        wsize = (int((max(W, max(xs)) - ox + 40) * ss), int((max(H, max(ys)) - oy + 40) * ss))
         worlds: dict[tuple, Image.Image] = {}
         rs = np.random.RandomState(1).rand(H * ss, W * ss)
         grain = np.array(Image.fromarray((np.clip(.5 + rs * .7, 0, 1) * 255).astype("uint8"))
@@ -183,22 +188,25 @@ class Board:
                 t = f / fps
                 while done < len(strokes) and strokes[done].end <= t:
                     s = strokes[done]
-                    m = worlds.setdefault(s.color, Image.new("L", world.size, 0))
-                    ImageDraw.Draw(m).line([(x * ss, y * ss) for x, y in s.pts], fill=255, width=int(s.width * ss), joint="curve")
+                    m = worlds.setdefault((s.color, s.band), Image.new("L", wsize, 0))
+                    ImageDraw.Draw(m).line([((x - ox) * ss, (y - oy) * ss) for x, y in s.pts], fill=255, width=int(s.width * ss), joint="curve")
                     done += 1
-                cy = camera(t)
-                top = int(cy * ss)
+                cam = camera(t)
+                cx, cy = cam if isinstance(cam, tuple) else (0.0, cam)
+                left, top = int((cx - ox) * ss), int((cy - oy) * ss)
                 im = Image.new("RGB", (W * ss, H * ss), BOARD)
                 masks = {}
-                for c, m in worlds.items():
-                    crop = Image.new("L", (W * ss, H * ss), 0)
-                    crop.paste(m.crop((0, max(0, top), W * ss, max(0, top) + H * ss)), (0, max(0, -top)))
-                    masks[c] = crop
+                ab = active_band(t) if active_band else None
+                for (c, band), m in worlds.items():
+                    if ab is not None and band != ab:  # earlier work: still there, dimmed
+                        c = tuple(int(b + (v - b) * dim) for v, b in zip(c, BOARD))
+                    crop = m.crop((left, top, left + W * ss, top + H * ss))
+                    masks[c] = crop if c not in masks else Image.fromarray(np.maximum(np.array(masks[c]), np.array(crop)))
                 for s in strokes[done:]:
                     if s.start > t:
                         break
                     u = ease((t - s.start) / max(1e-6, s.end - s.start))
-                    q = [(x * ss, (y - cy) * ss) for x, y in s.pts[:max(2, int(len(s.pts) * u) + 1)]]
+                    q = [((x - cx) * ss, (y - cy) * ss) for x, y in s.pts[:max(2, int(len(s.pts) * u) + 1)]]
                     m = masks.setdefault(s.color, Image.new("L", (W * ss, H * ss), 0))
                     ImageDraw.Draw(m).line(q, fill=255, width=int(s.width * ss), joint="curve")
                 for c, m in masks.items():
@@ -209,9 +217,9 @@ class Board:
                     if lb.start <= t < lb.end:
                         ft = sans(lb.size * ss)
                         y = lb.y if lb.screen else lb.y - cy
-                        for i, ln in enumerate(lb.text.split("\n")):
+                        for i, ln in enumerate(wrap_px(d, lb.text, ft, (W - 2 * max(16, lb.x)) * ss)):
                             tw = d.textlength(ln, font=ft)
-                            x = (W * ss - tw) / 2 if lb.center else lb.x * ss
+                            x = (W * ss - tw) / 2 if lb.center else (lb.x if lb.screen else lb.x - cx) * ss
                             d.text((x, (y + i * lb.size * 1.25) * ss), ln, font=ft, fill=lb.color)
                 if chrome:
                     chrome(d, ss, W, H)
@@ -220,6 +228,33 @@ class Board:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return n
+
+
+def wrap_px(d, text, font, maxw):
+    """Wrap typed text to a pixel width (titles never run off screen)."""
+    out = []
+    for para in text.split("\n"):
+        cur = ""
+        for w in para.split():
+            n = (cur + " " + w).strip()
+            if cur and d.textlength(n, font=font) > maxw:
+                out.append(cur)
+                cur = w
+            else:
+                cur = n
+        out.append(cur)
+    return out
+
+
+def arrow(bd, tip, tail, color, width=2.4):
+    """A hand-drawn attention arrow from tail to tip."""
+    import math as _m
+    a = _m.atan2(tip[1] - tail[1], tip[0] - tail[0])
+    head = [(tip[0] - 12 * _m.cos(a + s), tip[1] - 12 * _m.sin(a + s)) for s in (.5, -.5)]
+    mid = ((tip[0] + tail[0]) / 2, (tip[1] + tail[1]) / 2 - 6)
+    curve = [(tail[0] + (mid[0] - tail[0]) * u * 2, tail[1] + (mid[1] - tail[1]) * u * 2) if u < .5 else
+             (mid[0] + (tip[0] - mid[0]) * (u - .5) * 2, mid[1] + (tip[1] - mid[1]) * (u - .5) * 2) for u in [i / 12 for i in range(13)]]
+    return bd.line(curve, color, width) + bd.line([head[0], tip, head[1]], color, width)
 
 
 def write_gif(frames_dir: Path, out_gif: Path, fps: int, width: int):
