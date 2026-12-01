@@ -18,8 +18,8 @@ name: CI Fixer (Fleet)
 # Ignored checks: notify* (dispatch plumbing, not code).
 #
 # Safety: the Clean HEAD regenerate script (PR code) runs in a separate job
-# with no secrets and hands back only a patch, encrypted with a one-off key
-# because factory's artifacts are public.
+# with no secrets and hands back only a patch, encrypted to a one-off public
+# cert (factory's artifacts and logs are public; no key is ever logged).
 # Also: only repos in FLEET, only open same-repo PR branches (never main or
 # forks). The target checkout never stores credentials, and Aider's step has
 # only GROQ_API_KEY in its environment, never MONOREPO_PAT. Max 2 AI attempts
@@ -62,7 +62,8 @@ jobs:
       pr: ${{ steps.route.outputs.pr }}
       ref: ${{ steps.route.outputs.ref }}
       sha: ${{ steps.route.outputs.sha }}
-      key: ${{ steps.route.outputs.key }}
+      cert: ${{ steps.route.outputs.cert }}
+      wkey: ${{ steps.route.outputs.wkey }}
     steps:
       - name: Find one PR with a failed check
         env:
@@ -148,16 +149,25 @@ jobs:
 
       - name: Route Clean HEAD drift to the scripted jobs
         id: route
+        env:
+          PAT: ${{ secrets.MONOREPO_PAT }}
         if: env.SKIP != '1' && (contains(env.T_FAILED, 'Clean HEAD') || contains(env.T_FAILED, 'clean-head'))
         working-directory: target
         run: |
           [ -f .github/scripts/regenerate_committed_assets.sh ] || { echo "No regenerate script in $T_REPO; leaving to the AI step."; exit 0; }
           [ "$SCRIPT_TRIES" -ge 1 ] && { echo "Still drifting after an auto-regenerate; handing to the AI step."; exit 0; }
           echo "DONE=1" >> "$GITHUB_ENV"
-          # One-off key: the patch artifact holds private repo content and factory's
-          # artifacts are public, so it is encrypted with this key and kept 1 day.
-          # Not add-mask here: GitHub drops job outputs that contain masked values. Never echoed.
-          KEY=$(openssl rand -hex 32); echo "key=$KEY" >> "$GITHUB_OUTPUT"
+          # The patch artifact holds private repo content and factory's artifacts and
+          # logs are public. regen (no secrets) gets only a one-off PUBLIC cert to
+          # encrypt with. The private key leaves this job only wrapped with a key
+          # derived from MONOREPO_PAT + run id, which push-regen re-derives itself.
+          openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj /CN=ci-fixer \
+            -keyout "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/c.pem" 2>/dev/null
+          WRAP=$(printf '%s:%s' "$PAT" "$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1) \
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:WRAP -in "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/k.enc"
+          echo "cert=$(base64 -w0 "$RUNNER_TEMP/c.pem")" >> "$GITHUB_OUTPUT"
+          echo "wkey=$(base64 -w0 "$RUNNER_TEMP/k.enc")" >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP/k.pem"
           { echo "scripted=1"; echo "repo=$T_REPO"; echo "pr=$T_PR"; echo "ref=$T_REF"; echo "sha=$T_SHA"; } >> "$GITHUB_OUTPUT"
 
       - name: Prepare the AI prompt
@@ -251,15 +261,15 @@ jobs:
       - name: Regenerate (no token in this job's steps)
         working-directory: target
         env:
-          PATCH_KEY: ${{ needs.fix.outputs.key }}
+          CERT_B64: ${{ needs.fix.outputs.cert }}
         run: |
-          echo "::add-mask::$PATCH_KEY"
           python -m pip install --quiet Pillow
           bash .github/scripts/regenerate_committed_assets.sh
           git add -A -- . ':(exclude).rokct' ':(exclude)pubspec.lock'
           git diff --cached --binary > "$RUNNER_TEMP/plain.patch"
-          openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PATCH_KEY \
-            -in "$RUNNER_TEMP/plain.patch" -out "$RUNNER_TEMP/regen.patch.enc"
+          base64 -d <<< "$CERT_B64" > "$RUNNER_TEMP/c.pem"
+          openssl cms -encrypt -binary -aes256 -outform DER \
+            -in "$RUNNER_TEMP/plain.patch" -out "$RUNNER_TEMP/regen.patch.enc" "$RUNNER_TEMP/c.pem"
           rm -f "$RUNNER_TEMP/plain.patch"
           wc -c "$RUNNER_TEMP/regen.patch.enc"
       - uses: actions/upload-artifact@v4
@@ -288,12 +298,15 @@ jobs:
       - name: Apply, push and mark the scripted fix
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
-          PATCH_KEY: ${{ needs.fix.outputs.key }}
+          WKEY_B64: ${{ needs.fix.outputs.wkey }}
         run: |
-          echo "::add-mask::$PATCH_KEY"
           P="$RUNNER_TEMP/regen.patch"
-          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PATCH_KEY \
+          WRAP=$(printf '%s:%s' "$GH_TOKEN" "$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)
+          base64 -d <<< "$WKEY_B64" > "$RUNNER_TEMP/k.enc"
+          WRAP="$WRAP" openssl enc -d -aes-256-cbc -pbkdf2 -pass env:WRAP -in "$RUNNER_TEMP/k.enc" -out "$RUNNER_TEMP/k.pem"
+          openssl cms -decrypt -binary -inform DER -inkey "$RUNNER_TEMP/k.pem" \
             -in "$RUNNER_TEMP/regen/regen.patch.enc" -out "$P" || { echo "::error::Could not decrypt the patch."; exit 1; }
+          rm -f "$RUNNER_TEMP/k.pem"
           [ -s "$P" ] || { echo "::warning::Regenerating changed nothing."; exit 0; }
           git -c core.hooksPath=/dev/null clone -q --depth 1 --branch "$T_REF" \
             "https://x-access-token:${GH_TOKEN}@github.com/${T_REPO}.git" target
