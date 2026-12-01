@@ -54,7 +54,8 @@ def test_title_is_typed_and_camera_frame_rect_skipped():
     assert bd.labels and bd.labels[0].text == "A Title"
     starts = sorted(round(min(s.start for s in g), 3) for g in bd.items)
     assert 5.0 not in starts  # the 1x1 camera-frame rect drew nothing
-    assert len(cams) == 1 and LP.camera_fn(cams)(10.0) == LP.H
+    assert len(cams) == 1 and LP.camera_fn(cams)(10.0) == LP.band_origin(1) == (LP.STEP_X, 0)
+    assert LP.band_origin(2) == (LP.STEP_X, LP.STEP_Y) and LP.band_origin(3) == (0, LP.STEP_Y)  # snake
 
 
 def test_scale_to_audio_is_linear():

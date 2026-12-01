@@ -67,10 +67,22 @@ def build(brief: dict) -> tuple[B.Board, float]:
             h -= 1
         strokes = []
         last = i == len(lines) - 1
-        for ln in wrap(bd, txt, h, W - 32):
-            st, _ = bd.write(ln, 16, y + h, h, B.GREEN if last else B.CHALK)
+        main, _, note = txt.partition("<-")
+        main, note = main.strip(), note.strip()
+        colour = B.GREEN if last else B.BLUE if main.lower().startswith("check") else B.CHALK
+        ex = 16
+        for ln in wrap(bd, main, h, W - 32):
+            st, ex = bd.write(ln, 16, y + h, h, colour)
             strokes += st
             y += h * 1.45
+        if note:  # "<- method mark": a pink note under the line, arrow pointing up at it
+            nh = max(14, h * .75)
+            nx = max(16, min(ex - 40, W - 16 - bd.text_width(note, nh)))
+            ny = y + nh + 10
+            strokes += B.arrow(bd, (min(ex - 6, W - 20), y - h * .3), (nx - 6, ny - nh * .4), B.PINK)
+            st, _ = bd.write(note, nx, ny, nh, B.PINK)
+            strokes += st
+            y = ny + 6
         y += 14
         bd.add(strokes, start + i * slot, max(.4, slot - .4))
     return bd, dur
@@ -92,7 +104,7 @@ def render_brief(path: Path, fps=8, force=False) -> str:
     bd, dur = build(brief)
     n = bd.render(path.parent / "board_preview.gif", (W, H), dur + 1.0, fps)
     meta_p.write_text(json.dumps({"brief_sha256": sha, "duration_seconds": dur, "fps": fps, "frames": n,
-                                  "timing": "even split (no voice timing yet)", "renderer": "factory/lesson_preview v1"}, indent=2) + "\n")
+                                  "timing": "even split (no voice timing yet)", "renderer": "factory/lesson_preview v2"}, indent=2) + "\n")
     return f"rendered {n} frames"
 
 
