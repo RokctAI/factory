@@ -1,0 +1,259 @@
+# Copyright (c) 2026 ROKCT INTELLIGENCE (PTY) LTD
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+"""Preview GIF of a lesson as the app's board will play it (handwritten board).
+
+    python lesson_preview/lesson_preview.py --lessons-root _lessons [--only <substr>,...]
+        [--max 20] [--fps 8] [--force] [--audio-seconds S]
+
+For every session package with a good animations.export.json, renders preview.gif
+beside it (portrait phone, 390x844) plus preview.json (what it was made from).
+
+Timing: the GIF plays the export's own clock. Every primitive starts exactly at its
+exported "time"; writing is squeezed so it always ends before the next event, so the
+board never drifts from the voice. The release stretches this same clock linearly to
+the real audio length (lesson_manifest.align_animations); pass --audio-seconds to
+preview on the audio clock instead. Nothing in manim_scene.py is read or changed.
+
+Skipped (unchanged) when preview.json already names the current export's sha256.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import board as B  # noqa: E402
+
+EXPORT = "animations.export.json"
+W, H = 390, 844
+TOP, BOT = .14 * H, .68 * H  # the player's content area (lesson_player_page.dart)
+MARGIN = 16
+DRAWABLE = {"text", "line", "rect", "circle", "dot"}
+
+
+def latex_plain(s: str) -> str:
+    """Tex/MathTex source -> plain board text (single-line handwriting)."""
+    s = s.replace("$", "").replace("{,}", ",")
+    s = re.sub(r"\\text\{([^}]*)\}", r"\1", s)
+    for _ in range(3):
+        s = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"\1/\2", s)
+        s = re.sub(r"\\sqrt\{([^{}]*)\}", r"sqrt(\1)", s)
+    s = s.replace("^\\circ", "°").replace("{,}", ",").replace("^{-1}", "⁻¹")
+    rep = {r"\times": "x", r"\div": "÷", r"\theta": "θ", r"\pi": "π", r"\cdot": "·",
+           r"\quad": "   ", r"\;": " ", r"\,": " ", r"\!": "", r"\leq": "<=", r"\geq": ">=",
+           r"\neq": "!=", r"\approx": "~", r"\pm": "+/-", r"\left": "", r"\right": ""}
+    for k, v in rep.items():
+        s = s.replace(k, v)
+    s = re.sub(r"\\([a-zA-Z]+)", r"\1", s)  # \sin -> sin
+    s = s.replace("{", "").replace("}", "").replace("^", "").replace("_", "")
+    s = s.replace("⁻¹", "^-1").replace("θ", "theta").replace("π", "pi").replace("÷", "/").replace("·", ".")
+    for k, v in {"−": "-", "²": "^2", "³": "^3", "←": "<-", "→": "->", "≤": "<=", "≥": ">=", "≠": "!=",
+                 "×": "x", "√": "sqrt", "°": "°", "“": '"', "”": '"', "‘": "'"}.items():
+        s = s.replace(k, v)
+    s = s.replace("—", "-").replace("–", "-").replace("’", "'")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def wrap(bd: B.Board, s: str, h: float, maxw: float) -> list[str]:
+    lines, cur = [], ""
+    for w in s.split(" "):
+        n = (cur + " " + w).strip()
+        if cur and bd.text_width(n, h) > maxw:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = n
+    return lines + [cur] if cur else lines
+
+
+def to_world(x: float, y: float) -> tuple[float, float]:
+    band = int(y // 1)
+    return x * W, band * H + TOP + (y - band) * (BOT - TOP)
+
+
+def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
+    prims = [p for p in anim["primitives"] if p.get("primitive") in DRAWABLE]
+    prims.sort(key=lambda p: p.get("time", 0))
+    cams = [c for c in anim.get("camera", [])] + [
+        {"time": p["time"], "target": p["target"]} for p in anim["primitives"] if p.get("primitive") in ("camera_move", "band_start") and isinstance(p.get("target"), dict)]
+    cams.sort(key=lambda c: c["time"])
+    duration = float(anim.get("duration_seconds") or (prims[-1]["time"] + 5 if prims else 5))
+    times = sorted({round(p.get("time", 0), 3) for p in prims} | {round(c["time"], 3) for c in cams} | {duration})
+    nxt = lambda t: next((u for u in times if u > t + 1e-6), duration)
+    bd = B.Board(seed)
+    bottoms: dict[tuple, float] = {}  # (band, column) -> lowest y written
+    title_done = False
+    placed: list[tuple] = []  # (band, authored y, (x0, y0, x1, y1)) of each written text
+    groups: dict[float, list] = {}
+    for p in prims:
+        groups.setdefault(round(p.get("time", 0), 3), []).append(p)
+    for t, ps in groups.items():
+        gap_s = nxt(t) - t
+        window = max(.05, gap_s - min(.15, gap_s * .25))
+        strokes = []
+        for p in ps:
+            kind = p["primitive"]
+            if kind == "text":
+                txt = latex_plain(p.get("latex") or p.get("text") or "")
+                if not txt:
+                    continue
+                pos = p.get("position", {})
+                band = int(pos.get("y", 0) // 1)
+                if not title_done and band == 0:
+                    # The title stays digital: big in the middle, then a small header.
+                    bd.labels.append(B.Label(txt, 0, H * .30, 34, t, t + 2.2, screen=True))
+                    bd.labels.append(B.Label(txt, MARGIN, TOP - 30, 14, t + 2.2, 1e9, center=False, color=(200, 205, 215), screen=True))
+                    title_done = True
+                    continue
+                xn = pos.get("x", 0)
+                if len(txt) <= 6:  # a label beside a drawing keeps its authored spot
+                    _, wy = to_world(xn, pos.get("y", 0))
+                    st, _ = bd.write(txt, max(MARGIN, xn * W - bd.text_width(txt, 20) / 2), wy + 8, 20)
+                    strokes += st
+                    continue
+                col = 1 if xn >= .45 else 0
+                left = MARGIN if col == 0 else max(MARGIN, xn * W)
+                maxw = W - MARGIN - left
+                h = 20.0
+                while h > 14 and len(wrap(bd, txt, h, maxw)) > 2:
+                    h -= 1
+                lines = wrap(bd, txt, h, maxw)
+                _, wy = to_world(xn, pos.get("y", 0))
+                y = max(wy + h, bottoms.get((band, col), 0) + h * 1.35)
+                x1, y0 = left, y - h
+                for ln in lines:
+                    st, ex = bd.write(ln, left, y, h)
+                    strokes += st
+                    x1 = max(x1, ex)
+                    bottoms[(band, col)] = y + h * .3
+                    y += h * 1.4
+                placed.append((band, pos.get("y", 0), (left, y0, x1, y - h * 1.4 + h * .35)))
+            elif kind == "line":
+                a = to_world(p["from"]["x"], p["from"]["y"])
+                b = to_world(p["to"]["x"], p["to"]["y"])
+                strokes += bd.line([a, b], B.CHALK, 2.4, passes=2)
+            elif kind == "rect":
+                wn, hn = p.get("width", 0), p.get("height", 0)
+                if wn >= .99 and hn >= .99:
+                    continue  # the scene's camera frame, not content
+                ry = p["position"]["y"]
+                near = [q for q in placed if q[0] == int(ry // 1)]
+                if near:  # Manim's SurroundingRectangle: box the text it surrounds, where it landed
+                    x0, y0, x1, y1 = min(near, key=lambda q: abs(q[1] - ry))[2]
+                    x0, y0, x1, y1 = x0 - 8, y0 - 8, min(W - 4, x1 + 8), y1 + 8
+                else:
+                    cx, cy = to_world(p["position"]["x"], ry)
+                    hw, hh = min(W / 2 - 6, wn * W / 2 + 6), max(14, hn * (BOT - TOP) / 2 + 8)
+                    x0, y0, x1, y1 = cx - hw, cy - hh, cx + hw, cy + hh
+                strokes += bd.line([(x0, y0), (x1, y0 - 1), (x1 - 1, y1), (x0 - 1, y1 + 1), (x0 + 2, y0 + 1)], B.YELLOW, 2.4, passes=3)
+            elif kind == "circle":
+                cx, cy = to_world(p["position"]["x"], p["position"]["y"])
+                r = max(6, float(p.get("radius", .05)) * W)
+                strokes += bd.line([(cx + r * __import__("math").cos(k / 40 * 6.2832), cy + r * __import__("math").sin(k / 40 * 6.2832)) for k in range(41)], B.CHALK, 2.2, passes=2)
+            elif kind == "dot":
+                cx, cy = to_world(p["position"]["x"], p["position"]["y"])
+                strokes += bd.line([(cx - 2, cy), (cx + 2, cy + 1)], B.CHALK, 5)
+        if strokes:
+            bd.add(strokes, t, window)
+    return bd, cams, duration
+
+
+def camera_fn(cams: list):
+    ease = lambda u: u * u * (3 - 2 * u)
+
+    def top_at(t: float) -> float:
+        y = 0.0
+        for c in cams:
+            if t < c["time"]:
+                break
+            dest = (float(c["target"].get("y", .5)) - .5) * H
+            u = min(1.0, (t - c["time"]) / .8)
+            y = y + (dest - y) * ease(u) if u < 1 else dest
+        return y
+    return top_at
+
+
+def scale_to(anim: dict, audio_seconds: float) -> dict:
+    """Same linear stretch as lesson_manifest.align_animations (no file written)."""
+    k = audio_seconds / (anim.get("duration_seconds") or 1.0)
+    out = json.loads(json.dumps(anim))
+    for p in out["primitives"]:
+        p["time"] = round(p.get("time", 0) * k, 2)
+    for c in out.get("camera", []):
+        c["time"] = round(c["time"] * k, 2)
+    out["duration_seconds"] = round(audio_seconds, 2)
+    return out
+
+
+def render_folder(folder: Path, fps=8, force=False, audio_seconds=None, max_seconds=None) -> str:
+    exp = folder / EXPORT
+    raw = exp.read_bytes()
+    anim = json.loads(raw)
+    if anim.get("export_failed") or "primitives" not in anim:
+        return "skip (export failed)"
+    sha = hashlib.sha256(raw).hexdigest()
+    meta_p = folder / "preview.json"
+    if not force and meta_p.is_file():
+        try:
+            if json.loads(meta_p.read_text()).get("export_sha256") == sha and (folder / "preview.gif").is_file():
+                return "up to date"
+        except ValueError:
+            pass
+    if audio_seconds:
+        anim = scale_to(anim, audio_seconds)
+    bd, cams, duration = build(anim)
+    frames = bd.render(folder / "preview.gif", (W, H), duration + 1.5, fps, camera_fn(cams), B.phone_chrome, max_seconds=max_seconds)
+    meta = {"export_sha256": sha, "clock": "audio" if audio_seconds else "scene", "duration_seconds": round(duration, 2),
+            "fps": fps, "frames": frames, "size": [W, H], "renderer": "factory/lesson_preview v1"}
+    meta_p.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return f"rendered {frames} frames"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--lessons-root", required=True, type=Path)
+    ap.add_argument("--only", default="", help="comma-separated substrings of lesson paths")
+    ap.add_argument("--max", type=int, default=20)
+    ap.add_argument("--fps", type=int, default=8)
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--audio-seconds", type=float)
+    ap.add_argument("--max-seconds", type=float, help="cut the preview short (testing)")
+    a = ap.parse_args(argv)
+    only = [s for s in a.only.split(",") if s]
+    found = sorted(p.parent for p in (a.lessons_root / "school" / "curriculum").rglob(EXPORT))
+    done = 0
+    for folder in found:
+        rel = folder.relative_to(a.lessons_root).as_posix()
+        if only and not any(s in rel for s in only):
+            continue
+        if done >= a.max:
+            break
+        try:
+            r = render_folder(folder, a.fps, a.force, a.audio_seconds, a.max_seconds)
+        except Exception as e:  # one bad lesson must not stop the batch
+            r = f"FAILED: {type(e).__name__}: {e}"
+        print(f"{rel}: {r}")
+        if r.startswith("rendered"):
+            done += 1
+    print(f"done: {done} rendered")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,73 @@
+# Copyright (c) 2026 ROKCT INTELLIGENCE (PTY) LTD
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lesson_preview"))
+import lesson_preview as LP  # noqa: E402
+import reel_preview as RP  # noqa: E402
+
+ANIM = {
+    "duration_seconds": 20.0,
+    "primitives": [
+        {"primitive": "text", "position": {"x": .15, "y": .06}, "latex": "A Title", "time": 1.0},
+        {"primitive": "text", "position": {"x": .05, "y": .4}, "latex": r"\sin 35^\circ = \frac{h}{20}", "time": 3.0},
+        {"primitive": "rect", "position": {"x": .5, "y": .42}, "width": .5, "height": .08, "time": 3.4},
+        {"primitive": "rect", "position": {"x": .5, "y": 1.5}, "width": 1.0, "height": 1.0, "time": 5.0},
+        {"primitive": "line", "from": {"x": .2, "y": 1.5}, "to": {"x": .4, "y": 1.5}, "time": 6.0},
+        {"primitive": "text", "position": {"x": .05, "y": 1.3}, "latex": "a very long line of board text that has to wrap onto the next line", "time": 6.2},
+    ],
+    "camera": [{"time": 5.0, "target": {"x": .5, "y": 1.5}}],
+}
+
+
+def test_latex_plain():
+    assert LP.latex_plain(r"\sin 35^\circ = \frac{h}{20}") == "sin 35° = h/20"
+    assert LP.latex_plain(r"h = 11{,}47 \text{ m}") == "h = 11,47 m"
+    assert LP.latex_plain(r"\sqrt{0{,}64 + 25}") == "sqrt(0,64 + 25)"
+    assert LP.latex_plain("x² − 5x ← mark") == "x^2 - 5x <- mark"
+
+
+def test_writing_never_runs_past_the_next_event():
+    bd, cams, dur = LP.build(ANIM)
+    starts = sorted({p["time"] for p in ANIM["primitives"]} | {c["time"] for c in ANIM["camera"]} | {dur})
+    for group in bd.items:
+        t0 = min(s.start for s in group)
+        nxt = next(u for u in starts if u > t0 + 1e-6)
+        assert any(abs(t0 - p["time"]) < 1e-6 for p in ANIM["primitives"])  # starts on its own time
+        assert max(s.end for s in group) <= nxt + 1e-6
+
+
+def test_title_is_typed_and_camera_frame_rect_skipped():
+    bd, cams, _ = LP.build(ANIM)
+    assert bd.labels and bd.labels[0].text == "A Title"
+    starts = sorted(round(min(s.start for s in g), 3) for g in bd.items)
+    assert 5.0 not in starts  # the 1x1 camera-frame rect drew nothing
+    assert len(cams) == 1 and LP.camera_fn(cams)(10.0) == LP.H
+
+
+def test_scale_to_audio_is_linear():
+    out = LP.scale_to(ANIM, 40.0)
+    assert out["duration_seconds"] == 40.0
+    assert [p["time"] for p in out["primitives"]] == [round(p["time"] * 2, 2) for p in ANIM["primitives"]]
+    assert ANIM["primitives"][0]["time"] == 1.0  # input untouched
+
+
+def test_reel_build_spreads_lines_over_duration():
+    brief = {"format": "voiceover-whiteboard", "hook": "Hi", "duration_seconds": 23,
+             "on_screen_text": ["x² − 5x + 6 = 0", "x = 2 or x = 3"]}
+    bd, dur = RP.build(brief)
+    assert dur == 23 and len(bd.items) == 2
+    assert abs(min(s.start for s in bd.items[1]) - (3 + 10)) < 1e-6
+    assert max(s.end for g in bd.items for s in g) <= dur

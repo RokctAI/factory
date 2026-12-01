@@ -1,0 +1,139 @@
+# Lesson + reel board previews: GIFs that show how a lesson's whiteboard will
+# look and move in the app (handwritten board), so content can be checked by
+# eye without running the app. See lesson_preview/README.md.
+#
+# - Lessons: renders preview.gif + preview.json beside every session package's
+#   committed animations.export.json and pushes them to lessons main [skip ci].
+#   Reads only the export (the scene's own clock): manim_scene.py and the voice
+#   files are never touched, so the voice timing cannot drift.
+# - Reels (reels: true): renders board_preview.gif beside each tutor TikTok
+#   brief.json in agent that has a board format, on a bot branch + agent PR
+#   (same pattern as baked_samples_to_agent.yml).
+# Re-runs skip anything whose source sha256 is unchanged.
+name: Lesson Preview GIFs
+
+on:
+  pull_request:
+    paths: ['lesson_preview/**', 'tests/test_lesson_preview.py', '.github/workflows/lesson_preview.yml']
+  schedule:
+    - cron: '30 6 * * 0'   # Sundays 06:30 UTC, after the weekly Level 6 batch
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Comma-separated substrings of lesson paths (empty = all)'
+        required: false
+        default: ''
+      max:
+        description: 'Most lessons (or reels) to render this run'
+        required: false
+        default: '20'
+      force:
+        description: 'Re-render even when up to date'
+        type: boolean
+        default: false
+      reels:
+        description: 'Also render tutor TikTok reel previews (agent PR)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: lesson-preview
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r lesson_preview/requirements.txt pytest
+      - run: python -m pytest -q tests/test_lesson_preview.py
+
+  lessons:
+    if: github.event_name != 'pull_request' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: RokctAI/lessons
+          token: ${{ secrets.MONOREPO_PAT }}
+          fetch-depth: 1
+      - name: Check out the engine
+        uses: actions/checkout@v4
+        with:
+          path: _engine
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install -r _engine/lesson_preview/requirements.txt
+      - name: Render lesson previews
+        env:
+          ONLY: ${{ github.event.inputs.only || '' }}
+          MAX: ${{ github.event.inputs.max || '20' }}
+          FORCE: ${{ github.event.inputs.force == 'true' && '--force' || '' }}
+        run: python _engine/lesson_preview/lesson_preview.py --lessons-root . --only "$ONLY" --max "$MAX" $FORCE
+      - name: Push to lessons main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git ls-files -mo --exclude-standard -- school/curriculum | grep -E '/preview\.(gif|json)$' | xargs -r git add --
+          if git diff --cached --quiet; then echo "no preview changes"; exit 0; fi
+          git commit -q -m "🤖 [CI] Lesson previews: board GIFs [skip ci]"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
+
+  reels:
+    if: github.actor != 'github-actions[bot]' && github.event.inputs.reels == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      AGENT_BRANCH: bot/reel-board-previews
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: RokctAI/agent
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: .agent
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install -r lesson_preview/requirements.txt
+      - name: Render reel previews
+        env:
+          ONLY: ${{ github.event.inputs.only || '' }}
+          MAX: ${{ github.event.inputs.max || '20' }}
+          FORCE: ${{ github.event.inputs.force == 'true' && '--force' || '' }}
+        run: python lesson_preview/reel_preview.py --tiktok-root .agent/lms/team/marketing/tiktok --only "$ONLY" --max "$MAX" $FORCE
+      - name: Push the previews and open the agent PR
+        env:
+          AGENT_PAT: ${{ secrets.MONOREPO_PAT }}
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +x
+          cd .agent
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -B "$AGENT_BRANCH"
+          git ls-files -mo --exclude-standard -- lms/team/marketing/tiktok | grep -E '/board_preview\.(gif|json)$' | xargs -r git add --
+          if git diff --cached --quiet; then echo "no reel preview changes"; exit 0; fi
+          git commit -q -m "Reel board previews (factory lesson_preview)" -m "Rendered by $RUN_URL"
+          git push -q --force origin "HEAD:refs/heads/$AGENT_BRANCH"
+          if [ -z "$(gh pr list --repo RokctAI/agent --head "$AGENT_BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --repo RokctAI/agent --head "$AGENT_BRANCH" --base main \
+              --title "Reel board previews" \
+              --body "Board preview GIFs for tutor TikTok briefs, rendered by factory's lesson_preview.yml. Preview only; nothing reads them. Run: $RUN_URL"
+          fi
