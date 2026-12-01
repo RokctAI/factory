@@ -12,7 +12,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """Board drawing kit for lesson and reel previews: handwriting (Hershey single-line
-font), sketchy multi-pass strokes, chalk grain, and frame writing.
+font), sketchy multi-pass strokes, and frame writing. Layout rules: board_layout.py.
 
 A board is a list of timed strokes in world pixels. `Board.render()` plays them
 through a camera that pans across the sheet in any direction and writes a GIF.
@@ -28,19 +28,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
-from HersheyFonts import HersheyFonts
+from PIL import Image, ImageDraw, ImageFont
 
-CHALK = (238, 238, 230)
-YELLOW = (245, 215, 110)
-GREEN = (150, 215, 140)
-PINK = (240, 150, 150)
-BLUE = (140, 190, 240)
-RED = (240, 100, 95)
-BOARD = (30, 34, 42)
+import board_layout as BL
 
-_FONT = HersheyFonts()
-_FONT.load_default_font("futural")
+CHALK, YELLOW, GREEN, PINK, BLUE, RED, BOARD = BL.CHALK, BL.YELLOW, BL.GREEN, BL.PINK, BL.BLUE, BL.RED, BL.BOARD
+
 _SANS = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
          "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]
 
@@ -88,64 +81,20 @@ class Label:
 class Board:
     def __init__(self, seed: int = 5):
         self.rng = random.Random(seed)
+        self._lay = BL.Layout()
         self.items: list[list[Stroke]] = []  # groups, each written in one go
         self.labels: list[Label] = []
 
-    # ---- building -------------------------------------------------------
-    def _wob(self, p, amt=0.5):
-        ph = self.rng.uniform(0, 9)
-        return [(x + amt * math.sin(i * .05 + ph), y + amt * math.cos(i * .065 + ph)) for i, (x, y) in enumerate(p)]
-
-    def line(self, pts, color=CHALK, width=2.4, passes=1) -> list[Stroke]:
-        out = [Stroke(self._wob(densify(pts)), color, width, kind="d")]
-        for _ in range(passes - 1):
-            dx, dy = self.rng.uniform(-2, 2), self.rng.uniform(-2, 2)
-            faded = tuple(int(v * .75 + b * .25) for v, b in zip(color, BOARD))
-            out.append(Stroke(self._wob(densify([(x + dx, y + dy) for x, y in pts])), faded, max(1, width - .7), kind="d"))
-        return out
+    # ---- building (shared with the live layout, so reels and lessons draw alike) --
+    def line(self, pts, color=CHALK, width=2.4, passes=1):
+        return self._lay.line(pts, color, width, passes)
 
     def text_width(self, s: str, h: float) -> float:
-        _FONT.normalize_rendering(h)
-        w = 0.0
-        for ch in s:
-            if ch == " ":
-                w += h * .42
-                continue
-            xs = [px for st in _FONT.strokes_for_text(ch) for px, _ in st]
-            w += (max(xs) - min(xs) + h * .2) if xs else h * .4
-        return w
+        return BL.text_width(s, h)
 
-    def write(self, s: str, x: float, y: float, h: float, color=CHALK, width=2.2) -> tuple[list[Stroke], float]:
+    def write(self, s: str, x: float, y: float, h: float, color=CHALK, width=2.2):
         """Handwrite `s` with baseline at y. Returns (strokes, end x)."""
-        rng, out, cx = self.rng, [], x
-        drift = rng.uniform(-.02, .02)
-        for ch in s:
-            if ch == " ":
-                cx += h * .42
-                continue
-            if ch == "°":
-                r = h * .13
-                out.append(Stroke(densify([(cx + r + r * math.cos(t / 10 * math.tau), y - h * .85 + r * math.sin(t / 10 * math.tau)) for t in range(11)]), color, width * .8))
-                cx += h * .38
-                continue
-            _FONT.normalize_rendering(h * rng.uniform(.95, 1.05))
-            sts = list(_FONT.strokes_for_text(ch))
-            if not sts:
-                cx += h * .4
-                continue
-            xs = [px for st in sts for px, _ in st]
-            mn, mx = min(xs), max(xs)
-            rot = math.radians(rng.uniform(-3, 3))
-            sl = .1 + rng.uniform(-.04, .04)
-            by = y + (cx - x) * drift + rng.uniform(-.8, .8)
-            for st in sts:
-                pts = []
-                for px, py in st:
-                    px = px - mn + py * sl
-                    pts.append((cx + px * math.cos(rot) - py * math.sin(rot), by - (px * math.sin(rot) + py * math.cos(rot))))
-                out.append(Stroke(self._wob(densify(pts), .35), color, width))
-            cx += (mx - mn) + h * rng.uniform(.16, .24)
-        return out, cx
+        return self._lay.write(s, x, y, h, color, width)
 
     def add(self, strokes: list[Stroke], start: float, window: float | None = None, speed: float = 1.0):
         """Schedule a group to be written from `start`. Natural human pace; squeezed
@@ -177,9 +126,6 @@ class Board:
         ox, oy = min(0, min(xs)) - 40, min(0, min(ys)) - 40  # world origin of the stroke canvas
         wsize = (int((max(W, max(xs)) - ox + 40) * ss), int((max(H, max(ys)) - oy + 40) * ss))
         worlds: dict[tuple, Image.Image] = {}
-        rs = np.random.RandomState(1).rand(H * ss, W * ss)
-        grain = np.array(Image.fromarray((np.clip(.5 + rs * .7, 0, 1) * 255).astype("uint8"))
-                         .filter(ImageFilter.GaussianBlur(.6))) / 255.
         ease = lambda u: u * u * (3 - 2 * u)
         n = int(min(duration, max_seconds or duration) * fps) + 1
         tmp = Path(tempfile.mkdtemp())
@@ -211,8 +157,7 @@ class Board:
                     m = masks.setdefault(s.color, Image.new("L", (W * ss, H * ss), 0))
                     ImageDraw.Draw(m).line(q, fill=255, width=int(s.width * ss), joint="curve")
                 for c, m in masks.items():
-                    mm = Image.fromarray((np.array(m) * grain).astype("uint8"))
-                    im.paste(Image.new("RGB", im.size, c), (0, 0), mm)
+                    im.paste(Image.new("RGB", im.size, c), (0, 0), m)
                 d = ImageDraw.Draw(im)
                 for lb in self.labels:
                     if lb.start <= t < lb.end:
@@ -264,5 +209,5 @@ def write_gif(frames_dir: Path, out_gif: Path, fps: int, width: int):
 
 def phone_chrome(d, ss, W, H):
     """Placeholders where the lesson player has its tutor tile and controls."""
-    d.rounded_rectangle(((W - 68) * ss, 52 * ss, (W - 12) * ss, 108 * ss), 12 * ss, fill=(60, 66, 80))
+    d.ellipse(((W - 76) * ss, 52 * ss, (W - 12) * ss, 116 * ss), fill=(60, 66, 80))  # round tutor bubble (64)
     d.rounded_rectangle((12 * ss, (H - 120) * ss, (W - 12) * ss, (H - 30) * ss), 18 * ss, fill=(44, 48, 58))

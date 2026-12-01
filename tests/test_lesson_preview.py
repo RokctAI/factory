@@ -39,22 +39,32 @@ def test_latex_plain():
     assert LP.latex_plain("x² − 5x ← mark") == "x^2 - 5x <- mark"
 
 
-def test_writing_never_runs_past_the_next_event():
-    bd, cams, dur = LP.build(ANIM)
-    starts = sorted({p["time"] for p in ANIM["primitives"]} | {c["time"] for c in ANIM["camera"]} | {dur})
+def test_every_event_starts_on_its_own_time_and_is_capped():
+    bd, lay, dur = LP.build(ANIM)
+    starts = {p["time"] for p in ANIM["primitives"]}
     for group in bd.items:
         t0 = min(s.start for s in group)
-        nxt = next(u for u in starts if u > t0 + 1e-6)
-        assert any(abs(t0 - p["time"]) < 1e-6 for p in ANIM["primitives"])  # starts on its own time
-        assert max(s.end for s in group) <= nxt + 1e-6
+        assert any(abs(t0 - t) < 1e-6 for t in starts)
+        assert max(s.end for s in group) - t0 <= LP.BL.MAX_ITEM_S + 1e-6
 
 
 def test_title_is_typed_and_camera_frame_rect_skipped():
-    bd, cams, _ = LP.build(ANIM)
-    assert bd.labels and bd.labels[0].text == "A Title"
+    bd, lay, _ = LP.build(ANIM)
+    assert lay.title == ("A Title", 1.0)
     starts = sorted(round(min(s.start for s in g), 3) for g in bd.items)
     assert 5.0 not in starts  # the 1x1 camera-frame rect drew nothing
-    assert len(cams) == 1 and LP.camera_fn(cams)(10.0) == LP.band_origin(1)
+    assert lay.band_at(10.0) == 1 and lay.camera_at(10.0) == lay.band_origin(1)
+
+
+def test_layout_is_live_adding_later_events_never_moves_earlier_ones():
+    full = LP.BL.Layout()
+    part = LP.BL.Layout()
+    prims = sorted(ANIM["primitives"], key=lambda p: p["time"])
+    for p in prims:
+        full.add_group([p], p["time"])
+    for p in prims[:3]:
+        part.add_group([p], p["time"])
+    assert [s.pts for g in part.items for s in g] == [s.pts for g in full.items[:len(part.items)] for s in g]
 
 
 def test_scale_to_audio_is_linear():
@@ -88,7 +98,7 @@ def test_struck_working_turns_red_and_boxed_answer_gets_a_tick():
 
 
 def test_board_never_moves_the_same_way_twice_in_a_row():
-    w = LP.WALK
+    w = LP.BL.WALK
     moves = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(w, w[1:])]
     assert all(m1[0] * m2[0] + m1[1] * m2[1] <= 0 for m1, m2 in zip(moves, moves[1:]))  # always a real turn
     assert len(set(w[:30])) == 30  # never back onto an earlier patch
