@@ -70,19 +70,21 @@ def build(brief: dict) -> tuple[B.Board, float]:
         main, _, note = txt.partition("<-")
         main, note = main.strip(), note.strip()
         colour = B.GREEN if last else B.BLUE if main.lower().startswith("check") else B.CHALK
-        ex = 16
-        for ln in wrap(bd, main, h, W - 32):
+        nh = max(14, h * .7)
+        if note:  # keep "line  <-- note" on one row, like the brief: shrink until it fits
+            while h > 15 and bd.text_width(main, h) + 44 + bd.text_width(note, max(13, h * .7)) > W - 28:
+                h -= 1
+            nh = max(13, h * .7)
+        rows = wrap(bd, main, h, W - 32)
+        for j, ln in enumerate(rows):
             st, ex = bd.write(ln, 16, y + h, h, colour)
             strokes += st
+            if note and j == len(rows) - 1:  # drawn arrow: a line, then the pointer back at the line
+                ax = ex + 6
+                strokes += B.arrow(bd, (ax, y + h * .65), (ax + 30, y + h * .65), B.PINK)
+                st, _ = bd.write(note, ax + 36, y + h * .85, nh, B.PINK)
+                strokes += st
             y += h * 1.45
-        if note:  # "<- method mark": a pink note under the line, arrow pointing up at it
-            nh = max(14, h * .75)
-            nx = max(16, min(ex - 40, W - 16 - bd.text_width(note, nh)))
-            ny = y + nh + 10
-            strokes += B.arrow(bd, (min(ex - 6, W - 20), y - h * .3), (nx - 6, ny - nh * .4), B.PINK)
-            st, _ = bd.write(note, nx, ny, nh, B.PINK)
-            strokes += st
-            y = ny + 6
         y += 14
         bd.add(strokes, start + i * slot, max(.4, slot - .4))
     return bd, dur

@@ -34,8 +34,9 @@ lessons main; reel previews go to an agent PR on `bot/reel-board-previews`.
 ## Layout rules (v1)
 
 - The board is one big scratchpad sheet. Each band gets its own patch inside the
-  player's content area (14%-68% of the height, `lesson_player_page.dart`), laid out
-  as a snake (right, down, left, down, ...). Steps are a bit shorter than a screen, so
+  player's content area (14%-68% of the height, `lesson_player_page.dart`), placed by
+  a walk in 8 directions that turns 90 degrees or more at every move (never the same way twice) and never lands
+  on earlier work. Steps are a bit shorter than a screen, so
   the edge of earlier work stays in view, dimmed. Camera events pan there over 1.6 s.
 - Colours carry meaning: band question yellow, working chalk white, labels pink.
   A boxed answer is green with a green tick. Struck-out working (a lone line through

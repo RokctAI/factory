@@ -83,19 +83,41 @@ def wrap(bd: B.Board, s: str, h: float, maxw: float) -> list[str]:
 
 
 # The board is one big scratchpad sheet. Each band gets its own patch, laid out
-# as a snake (right, down, left, down, ...) so the work moves in different
-# directions, and each step is a bit shorter than a screen so the edge of the
+# by a walk that never repeats a direction twice in a row (see _walk), and each step is a bit shorter than a screen so the edge of the
 # earlier work stays in view.
 STEP_X = round(W * .9)
-STEP_Y = round(BOT - TOP + 10)
+STEP_Y = 560  # patches below/above sit just past the content area; overflow still has room
 PAN_S = 1.6
 TEXT_RIGHT = 44  # keep text clear of the next patch's peek
 
 
+DIRS = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+
+
+def _walk(n: int = 64, seed: int = 11) -> list[tuple[int, int]]:
+    """Where each band's patch sits on the sheet, in grid cells: a walk that never
+    keeps its heading (every move turns 90 degrees or more) and never lands on an earlier patch, the way
+    a teacher moves to a fresh part of the board in some new direction."""
+    import random as _r
+    rng, cells, last = _r.Random(seed), [(0, 0)], None
+    for _ in range(n - 1):
+        x, y = cells[-1]
+        turn = lambda d: last is None or d[0] * last[0] + d[1] * last[1] <= 0  # a real turn: 90 degrees or more
+        opts = [d for d in DIRS if turn(d) and (x + d[0], y + d[1]) not in cells] or [d for d in DIRS if turn(d)]
+        # stay on one board: prefer fresh spots close to where the lesson started
+        opts.sort(key=lambda d: abs(x + d[0]) + abs(y + d[1]) + rng.random() * 1.5)
+        d = opts[0]
+        cells.append((x + d[0], y + d[1]))
+        last = d
+    return cells
+
+
+WALK = _walk()
+
+
 def band_origin(k: int) -> tuple[float, float]:
-    row, i = divmod(max(0, k), 2)
-    col = i if row % 2 == 0 else 1 - i
-    return col * STEP_X, row * STEP_Y
+    cx, cy = WALK[max(0, k) % len(WALK)]
+    return cx * STEP_X, cy * STEP_Y
 
 
 def to_world(x: float, y: float) -> tuple[float, float]:
@@ -121,6 +143,26 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
     groups: dict[float, list] = {}
     for p in prims:
         groups.setdefault(round(p.get("time", 0), 3), []).append(p)
+    # Write big when a patch has room (looks zoomed in): fewer lines, bigger hand.
+    per_band: dict[int, int] = {}
+    for p in prims:
+        if p["primitive"] == "text":
+            k = int(p.get("position", {}).get("y", 0) // 1)
+            per_band[k] = per_band.get(k, 0) + 1
+    texts_in: dict[int, list] = {}
+    for p in prims:
+        if p["primitive"] == "text" and len(latex_plain(p.get("latex") or p.get("text") or "")) > 6:
+            texts_in.setdefault(int(p.get("position", {}).get("y", 0) // 1), []).append(latex_plain(p.get("latex") or p.get("text") or ""))
+    sizes: dict[int, float] = {}
+
+    def big(k: int) -> float:
+        """Largest hand that still fits the whole patch in the content area."""
+        if k not in sizes:
+            h = 32.0 if per_band.get(k, 0) <= 2 else 26.0 if per_band.get(k, 0) <= 4 else 22.0
+            while h > 15 and sum(len(wrap(bd, t, h, W - 2 * MARGIN - TEXT_RIGHT)) * h * 1.4 + h * .5 for t in texts_in.get(k, [])) > (BOT - TOP) * .92:
+                h -= 1
+            sizes[k] = h
+        return sizes[k]
     for t, ps in groups.items():
         gap_s = nxt(t) - t
         window = max(.05, gap_s - min(.15, gap_s * .25))
@@ -152,12 +194,12 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                 head = band not in heads
                 heads.add(band)
                 colour = B.YELLOW if head else B.CHALK
-                h = 20.0
-                while h > 14 and len(wrap(bd, txt, h, maxw)) > 2:
+                h = big(band)
+                while h > 14 and len(wrap(bd, txt, h, maxw)) > (3 if h > 24 else 2):  # never bigger than the patch allows
                     h -= 1
                 lines = wrap(bd, txt, h, maxw)
                 _, wy = to_world(xn, pos.get("y", 0))
-                y = max(wy + h, bottoms.get((band, col), 0) + h * 1.35)
+                y = max(wy + h, bottoms.get((band, col), -1e9) + h * 1.35)
                 x1, y0 = bx + left, y - h
                 n0 = len(strokes)
                 for ln in lines:

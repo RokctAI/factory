@@ -248,14 +248,11 @@ def wrap_px(d, text, font, maxw):
 
 
 def arrow(bd, tip, tail, color, width=2.4):
-    """A hand-drawn attention arrow from tail to tip."""
+    """A drawn arrow: a line from tail to tip, then the pointer at the tip."""
     import math as _m
     a = _m.atan2(tip[1] - tail[1], tip[0] - tail[0])
-    head = [(tip[0] - 12 * _m.cos(a + s), tip[1] - 12 * _m.sin(a + s)) for s in (.5, -.5)]
-    mid = ((tip[0] + tail[0]) / 2, (tip[1] + tail[1]) / 2 - 6)
-    curve = [(tail[0] + (mid[0] - tail[0]) * u * 2, tail[1] + (mid[1] - tail[1]) * u * 2) if u < .5 else
-             (mid[0] + (tip[0] - mid[0]) * (u - .5) * 2, mid[1] + (tip[1] - mid[1]) * (u - .5) * 2) for u in [i / 12 for i in range(13)]]
-    return bd.line(curve, color, width) + bd.line([head[0], tip, head[1]], color, width)
+    head = [(tip[0] - 11 * _m.cos(a + s), tip[1] - 11 * _m.sin(a + s)) for s in (.55, -.55)]
+    return bd.line([tail, tip], color, width) + bd.line([head[0], tip, head[1]], color, width)
 
 
 def write_gif(frames_dir: Path, out_gif: Path, fps: int, width: int):
