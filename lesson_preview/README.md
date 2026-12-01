@@ -8,7 +8,9 @@ chalk grain, digital title). They are for checking content by eye, not shipping.
 | --- | --- | --- |
 | `lesson_preview.py` | `animations.export.json` of each session package (lessons repo) | `preview.gif` (390x844 portrait phone), `preview.json` |
 | `reel_preview.py` | tutor TikTok `brief.json` with a board format (agent repo) | `board_preview.gif` (360x640), `board_preview.json` |
-| `board.py` | shared drawing kit | |
+| `board_layout.py` | **the layout rules, live** (mirrored by the Dart player) | |
+| `glyphs_futural.json` | handwriting glyphs (Hershey futural), shared with Dart | |
+| `board.py` | GIF renderer | |
 
 ```bash
 pip install -r lesson_preview/requirements.txt   # plus ffmpeg on PATH
@@ -31,7 +33,13 @@ lessons main; reel previews go to an agent PR on `bot/reel-board-previews`.
 - Reel briefs have no per-line timing yet: lines are spread evenly over
   `duration_seconds` until voice timing exists.
 
-## Layout rules (v1)
+## Layout rules (live: `board_layout.py`)
+
+Every primitive is laid out when it arrives, from what is already on the board, with
+no look at later events: exactly what the app can do. `lms/dart/lib/src/common/controllers/board_layout.dart`
+in RokctAI/agent is a line-for-line port; change one, change the other.
+One event's writing is capped at 2.5 s.
+
 
 - The board is one big scratchpad sheet. Each band gets its own patch inside the
   player's content area (14%-68% of the height, `lesson_player_page.dart`), placed by
@@ -55,5 +63,5 @@ lessons main; reel previews go to an agent PR on `bot/reel-board-previews`.
   shrinking/parking pieces to make room (needs authoring hints). Both need scene or
   exporter changes and are left for a later step.
 
-Fonts: Hershey `futural` via `Hershey-Fonts` (MIT; Hershey data free for any use
-with acknowledgement: U.S. National Bureau of Standards). Title: DejaVu Sans Bold.
+Fonts: Hershey `futural` glyphs (exported once from the MIT `Hershey-Fonts` package; Hershey
+data free for any use with acknowledgement: U.S. National Bureau of Standards). Title: DejaVu Sans Bold.
