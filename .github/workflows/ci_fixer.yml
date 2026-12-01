@@ -17,7 +17,9 @@ name: CI Fixer (Fleet)
 # No fleet repo's workflows change; this only reads their check results and logs.
 # Ignored checks: notify* (dispatch plumbing, not code).
 #
-# Safety: only repos in FLEET, only open same-repo PR branches (never main or
+# Safety: the Clean HEAD regenerate script (PR code) runs in a separate job
+# with no secrets and hands back only a patch.
+# Also: only repos in FLEET, only open same-repo PR branches (never main or
 # forks). The target checkout never stores credentials, and Aider's step has
 # only GROQ_API_KEY in its environment, never MONOREPO_PAT. Max 2 AI attempts
 # and 1 scripted attempt per branch. AI fixes that touch .github/ or .rokct/,
@@ -53,6 +55,12 @@ jobs:
     concurrency:
       group: ci-fixer
       cancel-in-progress: false
+    outputs:
+      scripted: ${{ steps.route.outputs.scripted }}
+      repo: ${{ steps.route.outputs.repo }}
+      pr: ${{ steps.route.outputs.pr }}
+      ref: ${{ steps.route.outputs.ref }}
+      sha: ${{ steps.route.outputs.sha }}
     steps:
       - name: Find one PR with a failed check
         env:
@@ -117,7 +125,7 @@ jobs:
         if: env.SKIP != '1'
         run: |
           cat > "$RUNNER_TEMP/lib.sh" <<'LIB'
-          push_fix() { git push "https://x-access-token:${GH_TOKEN}@github.com/${T_REPO}.git" "HEAD:$T_REF"; }
+          push_fix() { git -c core.hooksPath=/dev/null push "https://x-access-token:${GH_TOKEN}@github.com/${T_REPO}.git" "HEAD:$T_REF"; }
           mark_fix() { # fixer checks sha
             gh api "repos/$T_REPO/labels" -f name=ci-autofix -f color=8250df \
               -f description="A commit on this PR was pushed by the CI fixer bot" >/dev/null 2>&1 || true
@@ -136,24 +144,15 @@ jobs:
           }
           LIB
 
-      - name: Scripted fix (Clean HEAD drift, no AI)
+      - name: Route Clean HEAD drift to the scripted jobs
+        id: route
         if: env.SKIP != '1' && (contains(env.T_FAILED, 'Clean HEAD') || contains(env.T_FAILED, 'clean-head'))
         working-directory: target
-        env:
-          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
         run: |
-          . "$RUNNER_TEMP/lib.sh"
           [ -f .github/scripts/regenerate_committed_assets.sh ] || { echo "No regenerate script in $T_REPO; leaving to the AI step."; exit 0; }
           [ "$SCRIPT_TRIES" -ge 1 ] && { echo "Still drifting after an auto-regenerate; handing to the AI step."; exit 0; }
-          python -m pip install --quiet Pillow
-          command -v dart >/dev/null || { curl -fsSL https://storage.googleapis.com/dart-archive/channels/stable/release/latest/sdk/dartsdk-linux-x64-release.zip -o /tmp/dart.zip && unzip -q /tmp/dart.zip -d /tmp && echo "/tmp/dart-sdk/bin" >> "$GITHUB_PATH" && export PATH="/tmp/dart-sdk/bin:$PATH"; }
-          bash .github/scripts/regenerate_committed_assets.sh
-          git add -A -- . ':(exclude).rokct' ':(exclude)pubspec.lock'
-          if git diff --cached --quiet; then echo "::warning::Regenerating changed nothing."; exit 0; fi
-          git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" commit -q -m "chore(clean-head): auto-regenerate committed assets"
-          push_fix
-          mark_fix "scripted (Clean HEAD regenerate)" "Clean HEAD" "$(git rev-parse HEAD)"
           echo "DONE=1" >> "$GITHUB_ENV"
+          { echo "scripted=1"; echo "repo=$T_REPO"; echo "pr=$T_PR"; echo "ref=$T_REF"; echo "sha=$T_SHA"; } >> "$GITHUB_OUTPUT"
 
       - name: Prepare the AI prompt
         if: env.SKIP != '1' && env.DONE != '1'
@@ -212,10 +211,91 @@ jobs:
           git diff --cached -U0 | grep -E '^\+' | grep -qiE '(@skip|\.skip\(|pytest\.mark\.skip|xit\(|skip: *true)' && reject "adds a test skip"
           LINES=$(git diff --cached --numstat | awk '{s+=$1+$2} END {print s+0}')
           [ "$LINES" -gt 200 ] && reject "changes $LINES lines (limit 200)"
-          git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" commit -q \
+          git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" -c core.hooksPath=/dev/null commit -q \
             -m "ci-fix(ai): fix failing ${T_FAILED} [$GROQ_MODEL]" \
             -m "Pushed by the factory CI fixer (Aider on Groq). Checks: $RUN_URL" \
             -m "Fixed-By-Model: $GROQ_MODEL"
           push_fix
           mark_fix "AI: $GROQ_MODEL (Aider on Groq)" "$T_FAILED" "$(git rev-parse HEAD)"
           echo "AI fix pushed: https://github.com/$T_REPO/pull/$T_PR"
+
+  # Clean HEAD drift, scripted (no AI). The regenerate script comes from the
+  # PR's own branch, so it runs in its OWN job with no secrets at all: nothing
+  # it writes on this runner can reach a token. It only hands back a patch.
+  regen:
+    needs: fix
+    if: needs.fix.outputs.scripted == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout target branch (token used for the clone only, never stored)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.fix.outputs.repo }}
+          token: ${{ secrets.MONOREPO_PAT }}
+          ref: ${{ needs.fix.outputs.sha }}
+          path: target
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: dart-lang/setup-dart@7654d458321ee25acccccfdb86cd48bd95768ff1 # v1.8.0
+      - name: Regenerate (no token in this job's steps)
+        working-directory: target
+        run: |
+          python -m pip install --quiet Pillow
+          bash .github/scripts/regenerate_committed_assets.sh
+          git add -A -- . ':(exclude).rokct' ':(exclude)pubspec.lock'
+          git diff --cached --binary > "$RUNNER_TEMP/regen.patch"
+          wc -c "$RUNNER_TEMP/regen.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regen-patch
+          path: ${{ runner.temp }}/regen.patch
+          retention-days: 1
+
+  push-regen:
+    needs: [fix, regen]
+    if: needs.fix.outputs.scripted == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      T_REPO: ${{ needs.fix.outputs.repo }}
+      T_PR: ${{ needs.fix.outputs.pr }}
+      T_REF: ${{ needs.fix.outputs.ref }}
+      T_SHA: ${{ needs.fix.outputs.sha }}
+      RUN_URL: https://github.com/${{ needs.fix.outputs.repo }}/pull/${{ needs.fix.outputs.pr }}/checks
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: regen-patch
+          path: ${{ runner.temp }}/regen
+      # Runs no code from the target repo: clone, git apply, commit, push.
+      - name: Apply, push and mark the scripted fix
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          P="$RUNNER_TEMP/regen/regen.patch"
+          [ -s "$P" ] || { echo "::warning::Regenerating changed nothing."; exit 0; }
+          git -c core.hooksPath=/dev/null clone -q --depth 1 --branch "$T_REF" \
+            "https://x-access-token:${GH_TOKEN}@github.com/${T_REPO}.git" target
+          cd target
+          [ "$(git rev-parse HEAD)" = "$T_SHA" ] || { echo "Branch moved; skipping."; exit 0; }
+          if git apply --index --check "$P" 2>/dev/null; then git apply --index "$P"; else echo "::error::Patch does not apply."; exit 1; fi
+          git diff --cached --name-only | grep -qE '^(\.github|\.rokct)/' && { echo "::error::Regenerated output touches .github/ or .rokct/; refusing."; exit 1; }
+          git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" -c core.hooksPath=/dev/null \
+            commit -q -m "chore(clean-head): auto-regenerate committed assets"
+          git -c core.hooksPath=/dev/null push -q origin "HEAD:$T_REF"
+          SHA=$(git rev-parse HEAD)
+          gh api "repos/$T_REPO/labels" -f name=ci-autofix -f color=8250df \
+            -f description="A commit on this PR was pushed by the CI fixer bot" >/dev/null 2>&1 || true
+          gh api "repos/$T_REPO/issues/$T_PR/labels" -f 'labels[]=ci-autofix' >/dev/null
+          gh api "repos/$T_REPO/issues/$T_PR/comments" -f body="🤖 **CI fixer pushed a fix.**
+
+          - Check that failed: **Clean HEAD** ([checks]($RUN_URL))
+          - Fixer: **scripted (Clean HEAD regenerate)**
+          - Commit: $SHA
+
+          Review that commit before merging. The checks re-run on it automatically." >/dev/null
