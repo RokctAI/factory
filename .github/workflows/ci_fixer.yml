@@ -186,12 +186,15 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API }}
           GROQ_MODEL: ${{ vars.CI_FIXER_MODEL || 'groq/openai/gpt-oss-120b' }}
         run: |
-          python -m pip install --quiet aider-chat
+          python -m pip install --quiet aider-chat > /dev/null 2>&1
           aider --model "$GROQ_MODEL" --yes-always --no-auto-commits --no-gitignore \
             --no-check-update --no-show-model-warnings --no-stream \
             --no-suggest-shell-commands --no-detect-urls \
-            --message-file "$RUNNER_TEMP/prompt.txt" || true
-          rm -rf .aider* || true
+            --message-file "$RUNNER_TEMP/prompt.txt" > "$RUNNER_TEMP/aider.log" 2>&1 \
+            && echo "Aider finished." || echo "Aider exited with an error."
+          # Factory is public, so its run logs are public: Aider's output can hold
+          # private fleet code, so it stays in this file, never printed or uploaded.
+          rm -rf .aider* "$RUNNER_TEMP/aider.log" "$RUNNER_TEMP/prompt.txt" "$RUNNER_TEMP/failed.log" || true
 
       - name: Guard, push and mark the AI fix
         if: env.AI_GO == '1'
@@ -203,7 +206,6 @@ jobs:
           . "$RUNNER_TEMP/lib.sh"
           git add -A
           if git diff --cached --quiet; then echo "::warning::The AI made no change."; gave_up "the AI ($GROQ_MODEL) made no change"; exit 0; fi
-          git diff --cached --stat
           reject() { echo "::error::Rejected AI fix: $1"; gave_up "the AI's change was rejected ($1)"; exit 0; }
           git diff --cached --name-only | grep -qE '^(\.github|\.rokct)/' && reject "touches .github/ or .rokct/"
           [ -n "$(git diff --cached --diff-filter=D --name-only)" ] && reject "deletes a file"
@@ -216,3 +218,4 @@ jobs:
             -m "Fixed-By-Model: $GROQ_MODEL"
           push_fix
           mark_fix "AI: $GROQ_MODEL (Aider on Groq)" "$T_FAILED" "$(git rev-parse HEAD)"
+          echo "AI fix pushed: https://github.com/$T_REPO/pull/$T_PR"
