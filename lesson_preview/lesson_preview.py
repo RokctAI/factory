@@ -120,6 +120,14 @@ def band_origin(k: int) -> tuple[float, float]:
     return cx * STEP_X, cy * STEP_Y
 
 
+GEO_DROP = 40  # drawings sit a little lower, clear of the patch's question line
+
+
+def geo(x: float, y: float) -> tuple[float, float]:
+    wx, wy = to_world(x, y)
+    return wx, wy + GEO_DROP
+
+
 def to_world(x: float, y: float) -> tuple[float, float]:
     band = int(y // 1)
     bx, by = band_origin(band)
@@ -154,6 +162,14 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
         if p["primitive"] == "text" and len(latex_plain(p.get("latex") or p.get("text") or "")) > 6:
             texts_in.setdefault(int(p.get("position", {}).get("y", 0) // 1), []).append(latex_plain(p.get("latex") or p.get("text") or ""))
     sizes: dict[int, float] = {}
+    # In portrait there is no room beside a drawing: text Manim put to the right of
+    # one is written full width under it instead.
+    geo_bottom: dict[int, float] = {}
+    for p in prims:
+        if p["primitive"] == "line":
+            k = int(min(p["from"]["y"], p["to"]["y"]) // 1)
+            yb = max(geo(p["from"]["x"], p["from"]["y"])[1], geo(p["to"]["x"], p["to"]["y"])[1])
+            geo_bottom[k] = max(geo_bottom.get(k, -1e9), yb + 16)
 
     def big(k: int) -> float:
         """Largest hand that still fits the whole patch in the content area."""
@@ -184,11 +200,14 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                 xn = pos.get("x", 0)
                 bx, _ = band_origin(band)
                 if len(txt) <= 6:  # a label beside a drawing keeps its authored spot
-                    _, wy = to_world(xn, pos.get("y", 0))
+                    _, wy = geo(xn, pos.get("y", 0))
                     st, _ = bd.write(txt, bx + max(MARGIN, xn * W - bd.text_width(txt, 20) / 2), wy + 8, 20, B.PINK)
                     strokes += st
                     continue
                 col = 1 if xn >= .45 else 0
+                under = col == 1 and band in geo_bottom
+                if under:
+                    col = 0
                 left = MARGIN if col == 0 else max(MARGIN, xn * W)
                 maxw = W - MARGIN - left - TEXT_RIGHT
                 head = band not in heads
@@ -200,6 +219,8 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                 lines = wrap(bd, txt, h, maxw)
                 _, wy = to_world(xn, pos.get("y", 0))
                 y = max(wy + h, bottoms.get((band, col), -1e9) + h * 1.35)
+                if under:
+                    y = max(y, geo_bottom[band] + h)
                 x1, y0 = bx + left, y - h
                 n0 = len(strokes)
                 for ln in lines:
@@ -210,8 +231,8 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                     y += h * 1.4
                 placed.append((band, pos.get("y", 0), (bx + left, y0, x1, y - h * 1.4 + h * .35), strokes[n0:], {"wrong": False}))
             elif kind == "line":
-                a = to_world(p["from"]["x"], p["from"]["y"])
-                b = to_world(p["to"]["x"], p["to"]["y"])
+                a = geo(p["from"]["x"], p["from"]["y"])
+                b = geo(p["to"]["x"], p["to"]["y"])
                 hit = struck(placed, p) if len([q for q in ps if q["primitive"] == "line"]) == 1 else None
                 if hit:  # a line crossing a just-written line of text: that working is WRONG
                     x0, y0, x1, y1 = hit[2]
@@ -241,6 +262,8 @@ def build(anim: dict, seed: int = 5) -> tuple[B.Board, list, float]:
                     x0, y0, x1, y1 = cx - hw, cy - hh, cx + hw, cy + hh
                 strokes += bd.line([(x0, y0), (x1, y0 - 1), (x1 - 1, y1), (x0 - 1, y1 + 1), (x0 + 2, y0 + 1)], colour, 2.4, passes=3)
                 strokes += mark(bd, x1 + 14, (y0 + y1) / 2)
+                kb = int(ry // 1)
+                bottoms[(kb, 0)] = max(bottoms.get((kb, 0), -1e9), y1 + 8)  # next line starts below the box
             elif kind == "circle":
                 cx, cy = to_world(p["position"]["x"], p["position"]["y"])
                 r = max(6, float(p.get("radius", .05)) * W)
