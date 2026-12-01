@@ -54,8 +54,7 @@ def test_title_is_typed_and_camera_frame_rect_skipped():
     assert bd.labels and bd.labels[0].text == "A Title"
     starts = sorted(round(min(s.start for s in g), 3) for g in bd.items)
     assert 5.0 not in starts  # the 1x1 camera-frame rect drew nothing
-    assert len(cams) == 1 and LP.camera_fn(cams)(10.0) == LP.band_origin(1) == (LP.STEP_X, 0)
-    assert LP.band_origin(2) == (LP.STEP_X, LP.STEP_Y) and LP.band_origin(3) == (0, LP.STEP_Y)  # snake
+    assert len(cams) == 1 and LP.camera_fn(cams)(10.0) == LP.band_origin(1)
 
 
 def test_scale_to_audio_is_linear():
@@ -86,3 +85,10 @@ def test_struck_working_turns_red_and_boxed_answer_gets_a_tick():
     assert all(s.color == LP.B.RED for s in first + strike)
     assert all(s.color != LP.B.RED for s in answer)
     assert LP.B.GREEN in {s.color for s in box} and LP.B.RED not in {s.color for s in box}
+
+
+def test_board_never_moves_the_same_way_twice_in_a_row():
+    w = LP.WALK
+    moves = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(w, w[1:])]
+    assert all(m1[0] * m2[0] + m1[1] * m2[1] <= 0 for m1, m2 in zip(moves, moves[1:]))  # always a real turn
+    assert len(set(w[:30])) == 30  # never back onto an earlier patch
