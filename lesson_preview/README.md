@@ -33,8 +33,16 @@ lessons main; reel previews go to an agent PR on `bot/reel-board-previews`.
 
 ## Layout rules (v1)
 
-- Each band (one screen of the camera) maps into the player's content area
-  (14%-68% of the height, `lesson_player_page.dart`); camera events pan between bands.
+- The board is one big scratchpad sheet. Each band gets its own patch inside the
+  player's content area (14%-68% of the height, `lesson_player_page.dart`), laid out
+  as a snake (right, down, left, down, ...). Steps are a bit shorter than a screen, so
+  the edge of earlier work stays in view, dimmed. Camera events pan there over 1.6 s.
+- Colours: band question yellow, working chalk white, labels pink, boxed answers green.
+  Reels: `<-` notes become a pink note with an arrow pointing at the line; `Check` lines blue.
+- **The player must match.** Today's Dart player pans straight down in 0.8 s and uses
+  its big-newest-line layout. When this layout is agreed, the same rules go into
+  `whiteboard_canvas.dart` / `whiteboard_player.dart`, and any later change here
+  needs the same change there.
 - The first band-0 text is the title: typed, big for 2 s, then a small header.
 - Text is handwritten and wrapped to the phone width; lines that would collide
   flow downward. Short labels (6 chars or fewer) keep their authored spot.
