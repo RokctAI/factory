@@ -291,7 +291,7 @@ jobs:
             -in "$RUNNER_TEMP/plain.patch" -out "$RUNNER_TEMP/regen.patch.enc" "$RUNNER_TEMP/c.pem"
           rm -f "$RUNNER_TEMP/plain.patch"
           wc -c "$RUNNER_TEMP/regen.patch.enc"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4  # leak-guard: allow CMS-encrypted to a one-off cert; only push-regen can unwrap the key
         with:
           name: regen-patch
           path: ${{ runner.temp }}/regen.patch.enc
