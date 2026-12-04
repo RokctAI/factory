@@ -16,7 +16,7 @@ EPD = S / "episodes" / f"ep{EP}_anime"; EPD.mkdir(parents=True, exist_ok=True)
 t0 = time.time(); log = lambda *a: print(f"[{time.time()-t0:6.0f}s]", *a, flush=True)
 save = lambda: subprocess.run(os.environ.get("COMMIT_CMD", "true"), shell=True)
 STYLE = "anime screencap, masterpiece, high score, absurdres, South African township setting"
-NEG = "crop top, midriff, tank top, shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
+NEG = "light skin, pale skin, tan skin, european features, thin nose, straight hair, crop top, midriff, tank top, shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
 W, H, STEPS = 768, 1344, 20   # vertical 9:16
 
 def desc(name):
@@ -27,7 +27,7 @@ def desc(name):
     age = int(re.sub(r"\D", "", g("Age"))[:2] or 30)
     stage = "teenager" if age < 20 else "young adult" if age < 30 else "adult" if age < 40 else "middle-aged, mature" if age < 60 else "elderly, old"
     look = g("Look").split(".")[0]; cloth = g("Clothing").split(".")[0].split(",")[0]
-    return f"{'1girl' if fem else '1boy'}, black South African {'woman' if fem else 'man'}, dark skin, {stage}, {age} years old, modest everyday clothes, realistic proportions, {look}, {cloth}"
+    return f"{'1girl' if fem else '1boy'}, black South African {'woman' if fem else 'man'}, deep dark brown skin, African facial features, broad nose, full lips, kinky coily hair, {stage}, {age} years old, modest everyday clothes, realistic proportions, {look}, {cloth}"
 
 from diffusers import StableDiffusionXLPipeline
 pipe = StableDiffusionXLPipeline.from_pretrained("cagliostrolab/animagine-xl-4.0", torch_dtype=torch.float32)
