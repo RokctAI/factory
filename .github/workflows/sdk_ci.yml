@@ -38,6 +38,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Repos allowed to use this offloaded CI. Not all are SDKs: control and
+  # control_private are private non-SDK repos (no is_sdk marker); they get
+  # CI only, never protocol sync, compliance or packaging.
   SDK_LIST: "RokctAI/productivity RokctAI/agent RokctAI/commerce RokctAI/core RokctAI/corporate RokctAI/hardware RokctAI/pay RokctAI/zones RokctAI/Users RokctAI/control RokctAI/control_private"
 
 jobs:
@@ -145,11 +148,15 @@ jobs:
           if git ls-files '*.sh' | grep -q .; then
             git ls-files -z '*.sh' | grep -zv '^.rokct/' | xargs -0 -r shellcheck -f gcc -S warning || fail=1
           fi
-          # SDK compliance is report-only (same as factory's weekly SDK Compliance run).
-          if [ -f ../sw/scripts/requirements.txt ]; then python3 -m pip install --quiet -r ../sw/scripts/requirements.txt; fi
-          ( cd ../sw/scripts && python3 sdk_validator.py --compliance --root "$GITHUB_WORKSPACE/target" >/dev/null 2>&1 ) || true
-          if [ -f ../sw/scripts/sdk_errors.log ]; then
-            echo "SDK compliance findings (report-only): $(grep -c '\[ERROR\]' ../sw/scripts/sdk_errors.log || true)"
+          # SDK compliance is report-only (same as factory's weekly SDK Compliance run),
+          # and only for repos carrying the .rokct/config/is_sdk marker. control and
+          # control_private use this CI but are private non-SDK repos on purpose.
+          if [ -f .rokct/config/is_sdk ]; then
+            if [ -f ../sw/scripts/requirements.txt ]; then python3 -m pip install --quiet -r ../sw/scripts/requirements.txt; fi
+            ( cd ../sw/scripts && python3 sdk_validator.py --compliance --root "$GITHUB_WORKSPACE/target" >/dev/null 2>&1 ) || true
+            if [ -f ../sw/scripts/sdk_errors.log ]; then
+              echo "SDK compliance findings (report-only): $(grep -c '\[ERROR\]' ../sw/scripts/sdk_errors.log || true)"
+            fi
           fi
           echo "fail=$fail" >> "$GITHUB_OUTPUT"
 
