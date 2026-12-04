@@ -36,7 +36,7 @@ jobs:
         run: |
           mkdir -p out; have=$(gh release view $TAG --json assets -q '.assets[].name' || true)
           if [ "${{ matrix.model }}" = anime_storyboard ]; then
-            /usr/bin/time -v python video_model_test/storyboard.py out 2> out/storyboard.time.txt | tee out/storyboard.log || true
+            ONLY=p0_african_portrait /usr/bin/time -v python video_model_test/storyboard.py out 2> out/storyboard.time.txt | tee out/storyboard.log || true
             gh release upload $TAG out/storyboard* --clobber || true; exit 0
           fi
           for c in a b; do
