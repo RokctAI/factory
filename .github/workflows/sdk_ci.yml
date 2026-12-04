@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SDK_LIST: "RokctAI/productivity RokctAI/agent RokctAI/commerce RokctAI/core RokctAI/corporate RokctAI/hardware RokctAI/pay RokctAI/zones RokctAI/Users"
+  SDK_LIST: "RokctAI/productivity RokctAI/agent RokctAI/commerce RokctAI/core RokctAI/corporate RokctAI/hardware RokctAI/pay RokctAI/zones RokctAI/Users RokctAI/control RokctAI/control_private"
 
 jobs:
   # Allowlist first: payloads are untrusted, nothing is checked out for a rejected repo.
