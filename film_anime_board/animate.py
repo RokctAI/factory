@@ -11,7 +11,7 @@ from diffusers.utils import export_to_video
 from transformers import T5EncoderModel
 torch.set_num_threads(4)
 ROOT, SERIES, EP = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-EPD = ROOT / SERIES / "episodes" / f"ep{EP}_anime"; t0 = time.time()
+EPD = ROOT / SERIES / "episodes" / f"ep{EP}_board"; t0 = time.time()
 log = lambda *a: print(f"[{time.time()-t0:6.0f}s]", *a, flush=True)
 save = lambda: subprocess.run(os.environ.get("COMMIT_CMD", "true"), shell=True)
 rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in (ROOT / SERIES / "episodes" / f"ep{EP}_storyboard.md").read_text().splitlines()

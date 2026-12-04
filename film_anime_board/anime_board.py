@@ -11,8 +11,8 @@ torch.set_num_threads(4)
 ROOT, SERIES, EP = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 sys.path.insert(0, str(ROOT / "storyboard_tool"))
 from auto_board import load_cast, who  # same name matching as the stick-figure tool
-S = ROOT / SERIES; OUT = S / "anime"; (OUT / "actors").mkdir(parents=True, exist_ok=True)
-EPD = S / "episodes" / f"ep{EP}_anime"; EPD.mkdir(parents=True, exist_ok=True)
+S = ROOT / SERIES; OUT = S / "anime"; (OUT / "cast").mkdir(parents=True, exist_ok=True)
+EPD = S / "episodes" / f"ep{EP}_board"; EPD.mkdir(parents=True, exist_ok=True)
 t0 = time.time(); log = lambda *a: print(f"[{time.time()-t0:6.0f}s]", *a, flush=True)
 save = lambda: subprocess.run(os.environ.get("COMMIT_CMD", "true"), shell=True)
 STYLE = "anime screencap, masterpiece, high score, absurdres, South African township setting"
@@ -35,7 +35,7 @@ g = lambda: torch.Generator().manual_seed(7)
 cast = load_cast(S)
 actor = {}
 for name, _, _ in cast:                      # 1. one actor picture per character
-    f = OUT / "actors" / (re.sub(r"[^a-z]+", "_", name.lower()).strip("_") + ".png"); actor[name] = f
+    f = OUT / "cast" / (re.sub(r"[^a-z]+", "_", name.lower()).strip("_") + ".png"); actor[name] = f
     if f.exists() and f.stem not in os.environ.get("REDRAW", "").split(","): continue
     pipe(f"{desc(name)}, solo, upper body, looking at viewer, plain grey background, character portrait, {STYLE}",
          negative_prompt=NEG, width=832, height=1216, num_inference_steps=STEPS, guidance_scale=5.0, generator=g()).images[0].save(f)
@@ -45,7 +45,7 @@ rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in (S / "epis
         if re.match(r"\|\s*\d+\s*\|", l)]
 REDRAW = os.environ.get("REDRAW", "").split(",")
 def frame_of(sh):
-    return ("extreme close-up, macro" if "extreme" in sh else "close-up" if "close" in sh else "wide shot, full body" if "wide" in sh
+    return ("extreme close-up, macro" if "extreme" in sh else "close-up" if "close" in sh else "wide shot, full body, detailed face, visible mouth" if "wide" in sh
             else "two people, medium shot" if "two-shot" in sh else "over the shoulder shot" if "shoulder" in sh else "medium shot")
 def todo(r):
     f = EPD / f"{int(r[0]):02d}.png"
