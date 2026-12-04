@@ -11,12 +11,12 @@ torch.set_num_threads(4)
 ROOT, SERIES, EP = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 sys.path.insert(0, str(ROOT / "storyboard_tool"))
 from auto_board import load_cast, who  # same name matching as the stick-figure tool
-S = ROOT / SERIES; OUT = S / "anime"; (OUT / "characters").mkdir(parents=True, exist_ok=True)
+S = ROOT / SERIES; OUT = S / "anime"; (OUT / "actors").mkdir(parents=True, exist_ok=True)
 EPD = S / "episodes" / f"ep{EP}_anime"; EPD.mkdir(parents=True, exist_ok=True)
 t0 = time.time(); log = lambda *a: print(f"[{time.time()-t0:6.0f}s]", *a, flush=True)
 save = lambda: subprocess.run(os.environ.get("COMMIT_CMD", "true"), shell=True)
 STYLE = "anime screencap, masterpiece, high score, absurdres, South African township setting"
-NEG = "lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
+NEG = "cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
 W, H, STEPS = 768, 1344, 20   # vertical 9:16
 
 def desc(name):
@@ -24,9 +24,10 @@ def desc(name):
     t = t.read_text() if t.exists() else next(f.read_text() for f in (S / "characters").glob("*.md") if f.read_text().startswith("# " + name))
     g = lambda k: ((re.search(rf"\*\*{k}:\*\*(.*)", t) or [None, ""])[1]).strip()
     low = t.lower(); fem = len(re.findall(r"\b(she|her)\b", low)) > len(re.findall(r"\b(he|his|him)\b", low))
-    age = re.sub(r"\D", "", g("Age")) or "30"
+    age = int(re.sub(r"\D", "", g("Age"))[:2] or 30)
+    stage = "teenager" if age < 20 else "young adult" if age < 30 else "adult" if age < 40 else "middle-aged, mature" if age < 60 else "elderly, old"
     look = g("Look").split(".")[0]; cloth = g("Clothing").split(".")[0].split(",")[0]
-    return f"{'1girl' if fem else '1boy'}, black South African {'woman' if fem else 'man'}, dark skin, {age} years old, {look}, {cloth}"
+    return f"{'1girl' if fem else '1boy'}, black South African {'woman' if fem else 'man'}, dark skin, {stage}, {age} years old, modest everyday clothes, realistic proportions, {look}, {cloth}"
 
 from diffusers import StableDiffusionXLPipeline
 pipe = StableDiffusionXLPipeline.from_pretrained("cagliostrolab/animagine-xl-4.0", torch_dtype=torch.float32)
@@ -34,7 +35,7 @@ g = lambda: torch.Generator().manual_seed(7)
 cast = load_cast(S)
 actor = {}
 for name, _, _ in cast:                      # 1. one actor picture per character
-    f = OUT / "characters" / (re.sub(r"[^a-z]+", "_", name.lower()).strip("_") + ".png"); actor[name] = f
+    f = OUT / "actors" / (re.sub(r"[^a-z]+", "_", name.lower()).strip("_") + ".png"); actor[name] = f
     if f.exists(): continue
     pipe(f"{desc(name)}, solo, upper body, looking at viewer, plain grey background, character portrait, {STYLE}",
          negative_prompt=NEG, width=832, height=1216, num_inference_steps=STEPS, guidance_scale=5.0, generator=g()).images[0].save(f)
