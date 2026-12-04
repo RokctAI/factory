@@ -5,7 +5,7 @@ Writes <series>/anime/characters/<name>.png (one actor picture per character, dr
 and <series>/episodes/epEP_anime/NN.png + epEP_anime_frames.jpg. Skips pictures that exist,
 so a re-run resumes. Calls COMMIT_CMD (env) after each picture so progress is saved.
 Prints no story text (the factory is public)."""
-import os, re, sys, time, subprocess, pathlib, torch
+import os, re, sys, time, gc, subprocess, pathlib, torch
 from PIL import Image, ImageDraw
 torch.set_num_threads(4)
 ROOT, SERIES, EP = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -16,7 +16,7 @@ EPD = S / "episodes" / f"ep{EP}_anime"; EPD.mkdir(parents=True, exist_ok=True)
 t0 = time.time(); log = lambda *a: print(f"[{time.time()-t0:6.0f}s]", *a, flush=True)
 save = lambda: subprocess.run(os.environ.get("COMMIT_CMD", "true"), shell=True)
 STYLE = "anime screencap, masterpiece, high score, absurdres, South African township setting"
-NEG = "cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
+NEG = "shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
 W, H, STEPS = 768, 1344, 20   # vertical 9:16
 
 def desc(name):
@@ -44,6 +44,7 @@ for name, _, _ in cast:                      # 1. one actor picture per characte
 pipe.load_ip_adapter("h94/IP-Adapter", subfolder="sdxl_models", weight_name="ip-adapter-plus-face_sdxl_vit-h.safetensors",
                      image_encoder_folder="models/image_encoder")
 pipe.set_ip_adapter_scale(0.55)
+pipe.enable_vae_tiling(); pipe.enable_vae_slicing()  # runner died decoding the first panel (out of memory)
 rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in (S / "episodes" / f"ep{EP}_storyboard.md").read_text().splitlines()
         if re.match(r"\|\s*\d+\s*\|", l)]
 blank = Image.new("RGB", (224, 224), (128, 128, 128))
@@ -59,7 +60,7 @@ for r in rows:                               # 2. one panel per shot
     pipe.set_ip_adapter_scale(0.55 if people else 0.0)
     pipe(f"{chars + ', ' if chars else 'no humans, '}{see}, {frame}, cinematic lighting, {STYLE}", negative_prompt=NEG,
          ip_adapter_image=ref, width=W, height=H, num_inference_steps=STEPS, guidance_scale=5.0, generator=g()).images[0].save(f)
-    log("panel", f.name); save()
+    log("panel", f.name); save(); gc.collect()
 
 # 3. contact sheet with shot number, time and shot type
 ims = [Image.open(EPD / f"{int(r[0]):02d}.png").resize((384, 672)) for r in rows]
