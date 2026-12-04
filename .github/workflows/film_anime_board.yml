@@ -35,8 +35,8 @@ jobs:
         with: { python-version: "3.11" }
       - name: Install
         run: |
-          pip install -q torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install -q diffusers==0.35.2 transformers==4.46.3 accelerate pillow cairosvg
+          pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q torch==2.5.1 diffusers==0.35.2 transformers==4.46.3 accelerate pillow cairosvg --extra-index-url https://download.pytorch.org/whl/cpu
       - name: Draw storyboard
         env:
           COMMIT_CMD: cd $GITHUB_WORKSPACE/film && git add -A film/microdrama/$SERIES && git commit -qm "anime storyboard progress [skip ci]" && git push -q origin HEAD:$B || true
