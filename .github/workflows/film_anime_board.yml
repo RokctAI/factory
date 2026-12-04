@@ -19,7 +19,7 @@ jobs:
     env:
       SERIES: ${{ github.event.inputs.series || 'glass_sneakers' }}
       EP: ${{ github.event.inputs.episode || '01' }}
-      REDRAW: ""
+      REDRAW: "01"
       GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,9 @@ jobs:
           cd film; git config user.name "rokct-factory"; git config user.email "factory@users.noreply.github.com"
           if git ls-remote --exit-code --heads origin $B >/dev/null; then git fetch -q --depth 1 origin $B && git checkout -q -B $B FETCH_HEAD; else git checkout -q -b $B; fi
       - name: Free disk
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a || true; sudo fallocate -l 12G /mnt/swap2 && sudo chmod 600 /mnt/swap2 && sudo mkswap /mnt/swap2 && sudo swapon /mnt/swap2; free -g
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - name: Install
