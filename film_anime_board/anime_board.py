@@ -16,7 +16,7 @@ EPD = S / "episodes" / f"ep{EP}_board"; EPD.mkdir(parents=True, exist_ok=True)
 t0 = time.time(); log = lambda *a: print(f"[{time.time()-t0:6.0f}s]", *a, flush=True)
 save = lambda: subprocess.run(os.environ.get("COMMIT_CMD", "true"), shell=True)
 STYLE = "anime screencap, masterpiece, high score, absurdres, South African township setting"
-NEG = "light skin, pale skin, tan skin, european features, thin nose, straight hair, crop top, midriff, tank top, shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
+NEG = "light skin, pale skin, tan skin, european features, thin nose, straight hair, crop top, midriff, tank top, shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, abstract, light streaks, swirls, glitter, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
 W, H, STEPS = 768, 1344, 20   # vertical 9:16
 
 def desc(name):
@@ -54,7 +54,7 @@ def todo(r):
 for r in rows:
     f, need = todo(r)
     if not need or who(r[3], cast): continue
-    pipe(f"no humans, still life, object focus, {r[3]}, {frame_of(r[2].lower())}, detailed, cinematic lighting, {STYLE}",
+    pipe(f"no humans, still life, object focus, realistic everyday objects on a workshop table, clearly drawn shapes, {r[3]}, {frame_of(r[2].lower())}, detailed, cinematic lighting, {STYLE}",
          negative_prompt=NEG, width=W, height=H, num_inference_steps=STEPS, guidance_scale=6.0, generator=g()).images[0].save(f)
     log("panel", f.name); save(); gc.collect()
 # 2b. character shots: face locked to the actor picture of the first character named
