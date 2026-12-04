@@ -26,7 +26,7 @@ jobs:
         with: { path: engine }
       - name: Check out film (resume from its branch if it exists)
         run: |
-          B=rokct/anime-board-$SERIES-ep$EP; echo "B=$B" >> $GITHUB_ENV
+          B=rokct/anime-board-$SERIES-ep$EP; echo "B=$B" >> $GITHUB_ENV; echo "JOB_START=$(date +%s)" >> $GITHUB_ENV
           git clone -q --depth 1 https://x-access-token:${GH_TOKEN}@github.com/RokctAI/film film
           cd film; git config user.name "rokct-factory"; git config user.email "factory@users.noreply.github.com"
           if git ls-remote --exit-code --heads origin $B >/dev/null; then git fetch -q --depth 1 origin $B && git checkout -q -B $B FETCH_HEAD; else git checkout -q -b $B; fi
@@ -48,7 +48,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq ffmpeg >/dev/null
           pip install -q imageio imageio-ffmpeg sentencepiece
-          left=$(( 20000 - SECONDS )); [ $left -gt 900 ] && timeout $left python engine/film_anime_board/animate.py film/film/microdrama $SERIES $EP || echo "out of time, re-run to continue"
+          left=$(( 19800 - ($(date +%s) - JOB_START) )); [ $left -gt 900 ] && timeout $left python engine/film_anime_board/animate.py film/film/microdrama $SERIES $EP || echo "out of time, re-run to continue"
       - name: Open PR on film
         if: always()
         run: |
