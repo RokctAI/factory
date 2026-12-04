@@ -41,25 +41,34 @@ for name, _, _ in cast:                      # 1. one actor picture per characte
          negative_prompt=NEG, width=832, height=1216, num_inference_steps=STEPS, guidance_scale=5.0, generator=g()).images[0].save(f)
     log("actor picture", f.name); save()
 
+rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in (S / "episodes" / f"ep{EP}_storyboard.md").read_text().splitlines()
+        if re.match(r"\|\s*\d+\s*\|", l)]
+REDRAW = os.environ.get("REDRAW", "").split(",")
+def frame_of(sh):
+    return ("extreme close-up, macro" if "extreme" in sh else "close-up" if "close" in sh else "wide shot, full body" if "wide" in sh
+            else "two people, medium shot" if "two-shot" in sh else "over the shoulder shot" if "shoulder" in sh else "medium shot")
+def todo(r):
+    f = EPD / f"{int(r[0]):02d}.png"
+    return f, (not f.exists()) or f.stem in REDRAW
+# 2a. object/insert shots (no characters): plain model, no face lock
+for r in rows:
+    f, need = todo(r)
+    if not need or who(r[3], cast): continue
+    pipe(f"no humans, still life, object focus, {r[3]}, {frame_of(r[2].lower())}, detailed, cinematic lighting, {STYLE}",
+         negative_prompt=NEG, width=W, height=H, num_inference_steps=STEPS, guidance_scale=6.0, generator=g()).images[0].save(f)
+    log("panel", f.name); save(); gc.collect()
+# 2b. character shots: face locked to the actor picture of the first character named
 pipe.load_ip_adapter("h94/IP-Adapter", subfolder="sdxl_models", weight_name="ip-adapter-plus-face_sdxl_vit-h.safetensors",
                      image_encoder_folder="models/image_encoder")
 pipe.set_ip_adapter_scale(0.55)
-pipe.enable_vae_tiling(); pipe.enable_vae_slicing()  # runner died decoding the first panel (out of memory)
-rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in (S / "episodes" / f"ep{EP}_storyboard.md").read_text().splitlines()
-        if re.match(r"\|\s*\d+\s*\|", l)]
-blank = Image.new("RGB", (224, 224), (128, 128, 128))
-for r in rows:                               # 2. one panel per shot
-    n, tm, shot, see = r[0], r[1], r[2], r[3]
-    f = EPD / f"{int(n):02d}.png"
-    if f.exists(): continue
-    people = who(see, cast); sh = shot.lower()
-    frame = ("extreme close-up" if "extreme" in sh else "close-up" if "close" in sh else "wide shot, full body" if "wide" in sh
-             else "two people, medium shot" if "two-shot" in sh else "over the shoulder shot" if "shoulder" in sh else "medium shot")
+pipe.enable_vae_tiling(); pipe.enable_vae_slicing()  # runner died decoding a panel (out of memory)
+for r in rows:
+    f, need = todo(r); people = who(r[3], cast)
+    if not need or not people: continue
     chars = ", ".join(desc(p) for p, _ in people[:2])
-    ref = Image.open(actor[people[0][0]]) if people else blank
-    pipe.set_ip_adapter_scale(0.55 if people else 0.0)
-    pipe(f"{chars + ', ' if chars else 'no humans, '}{see}, {frame}, cinematic lighting, {STYLE}", negative_prompt=NEG,
-         ip_adapter_image=ref, width=W, height=H, num_inference_steps=STEPS, guidance_scale=5.0, generator=g()).images[0].save(f)
+    pipe(f"{chars}, {r[3]}, {frame_of(r[2].lower())}, cinematic lighting, {STYLE}", negative_prompt=NEG,
+         ip_adapter_image=Image.open(actor[people[0][0]]), width=W, height=H, num_inference_steps=STEPS,
+         guidance_scale=5.0, generator=g()).images[0].save(f)
     log("panel", f.name); save(); gc.collect()
 
 # 3. contact sheet with shot number, time and shot type

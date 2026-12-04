@@ -19,7 +19,7 @@ jobs:
     env:
       SERIES: ${{ github.event.inputs.series || 'glass_sneakers' }}
       EP: ${{ github.event.inputs.episode || '01' }}
-      REDRAW: precious_radebe
+      REDRAW: "01"
       GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
     steps:
       - uses: actions/checkout@v4
