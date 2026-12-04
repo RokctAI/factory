@@ -16,7 +16,7 @@ EPD = S / "episodes" / f"ep{EP}_anime"; EPD.mkdir(parents=True, exist_ok=True)
 t0 = time.time(); log = lambda *a: print(f"[{time.time()-t0:6.0f}s]", *a, flush=True)
 save = lambda: subprocess.run(os.environ.get("COMMIT_CMD", "true"), shell=True)
 STYLE = "anime screencap, masterpiece, high score, absurdres, South African township setting"
-NEG = "shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
+NEG = "crop top, midriff, tank top, shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
 W, H, STEPS = 768, 1344, 20   # vertical 9:16
 
 def desc(name):
@@ -36,7 +36,7 @@ cast = load_cast(S)
 actor = {}
 for name, _, _ in cast:                      # 1. one actor picture per character
     f = OUT / "actors" / (re.sub(r"[^a-z]+", "_", name.lower()).strip("_") + ".png"); actor[name] = f
-    if f.exists(): continue
+    if f.exists() and f.stem not in os.environ.get("REDRAW", "").split(","): continue
     pipe(f"{desc(name)}, solo, upper body, looking at viewer, plain grey background, character portrait, {STYLE}",
          negative_prompt=NEG, width=832, height=1216, num_inference_steps=STEPS, guidance_scale=5.0, generator=g()).images[0].save(f)
     log("actor picture", f.name); save()
