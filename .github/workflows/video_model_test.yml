@@ -1,0 +1,51 @@
+name: Video model test (CPU)
+# Text-to-video quality/speed test of open video models on a normal 4-core 16 GB runner.
+# Resumable per clip: each finished clip is stored on the "video-model-test" pre-release,
+# and a re-run skips clips that are already there. Every job stops itself before 5 h 20 m.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-7n1fcp]
+    paths: [video_model_test/**, .github/workflows/video_model_test.yml]
+permissions:
+  contents: write
+concurrency:
+  group: video-model-test-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  gen:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [anime_storyboard]  # earlier: wan21_1p3b, cogvideox_2b, ltx_2b_t2v (results on the release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env: { GH_TOKEN: "${{ github.token }}", TAG: video-model-test, HF_HUB_ENABLE_HF_TRANSFER: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost; df -h /
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Install
+        run: |
+          pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q diffusers==0.35.2 transformers==4.46.3 accelerate sentencepiece ftfy imageio imageio-ffmpeg hf_transfer protobuf
+          gh release view $TAG >/dev/null 2>&1 || gh release create $TAG --prerelease --title "Video model test samples" --notes "CPU text-to-video samples from video_model_test.yml" || true
+      - name: Generate clips (skip ones already on the release)
+        run: |
+          mkdir -p out; have=$(gh release view $TAG --json assets -q '.assets[].name' || true)
+          if [ "${{ matrix.model }}" = anime_storyboard ]; then
+            ONLY=p0_african_portrait /usr/bin/time -v python video_model_test/storyboard.py out 2> out/storyboard.time.txt | tee out/storyboard.log || true
+            gh release upload $TAG out/storyboard* --clobber || true; exit 0
+          fi
+          for c in a b; do
+            f=${{ matrix.model }}_$c.mp4
+            if echo "$have" | grep -qx "$f"; then echo "skip $f (already done)"; continue; fi
+            # leave room to upload before the 6 h job limit
+            left=$(( 19200 - SECONDS )); [ $left -lt 600 ] && { echo "out of time, re-run to resume"; break; }
+            timeout $left /usr/bin/time -v python video_model_test/vt.py ${{ matrix.model }} $c out/$f 2> out/$f.time.txt | tee out/$f.log || echo "clip $c failed or timed out"
+            tail -25 out/$f.time.txt
+            grep -h "Maximum resident" out/$f.time.txt | awk '{print $6}' > out/$f.peakkb || true
+            ls out/$f* out/anime_still.png 2>/dev/null; gh release upload $TAG out/$f* $(ls out/anime_still.png 2>/dev/null) --clobber || true
+          done
