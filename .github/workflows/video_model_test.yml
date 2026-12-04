@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [wan21_1p3b, cogvideox_2b, ltx_2b_t2v]
+        model: [ltx_anime_i2v]  # earlier: wan21_1p3b, cogvideox_2b, ltx_2b_t2v (results on the release)
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env: { GH_TOKEN: "${{ github.token }}", TAG: video-model-test, HF_HUB_ENABLE_HF_TRANSFER: "1" }
@@ -43,5 +43,5 @@ jobs:
             timeout $left /usr/bin/time -v python video_model_test/vt.py ${{ matrix.model }} $c out/$f 2> out/$f.time.txt | tee out/$f.log || echo "clip $c failed or timed out"
             tail -25 out/$f.time.txt
             grep -h "Maximum resident" out/$f.time.txt | awk '{print $6}' > out/$f.peakkb || true
-            ls out/$f* 2>/dev/null && gh release upload $TAG out/$f* --clobber || true
+            ls out/$f* out/anime_still.png 2>/dev/null; gh release upload $TAG out/$f* $(ls out/anime_still.png 2>/dev/null) --clobber || true
           done

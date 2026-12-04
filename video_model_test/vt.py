@@ -67,6 +67,39 @@ elif M == "ltx_2b_t2v":
     v = pipe(prompt_embeds=pe, prompt_attention_mask=pm, width=W, height=H, num_frames=F,
              timesteps=[1000, 993, 987, 981, 975, 909, 725, 0.03], guidance_scale=1.0, decode_timestep=0.05,
              decode_noise_scale=0.025, num_inference_steps=STEPS, generator=g, callback_on_step_end=step_cb).frames[0]
+elif M == "ltx_anime_i2v":
+    # Anime look: draw one anime still of the character (Animagine XL 4.0, SDXL anime finetune),
+    # then animate it with LTX-Video 2B image-to-video. Same still for both clips = same character.
+    import os
+    from diffusers import StableDiffusionXLPipeline, LTXConditionPipeline, LTXVideoTransformer3DModel, AutoencoderKLLTXVideo
+    from diffusers.pipelines.ltx.pipeline_ltx_condition import LTXVideoCondition
+    from transformers import T5EncoderModel
+    from PIL import Image
+    W, H, F, FPS, STEPS = 512, 768, 73, 24, 8
+    still = "out/anime_still.png"
+    if not os.path.exists(still):
+        sd = StableDiffusionXLPipeline.from_pretrained("cagliostrolab/animagine-xl-4.0", torch_dtype=torch.float32)
+        img = sd("1girl, solo, young african woman, dark skin, short black natural hair, round gold glasses, mustard cardigan, white shirt, upper body, looking at viewer, gentle smile, classroom background, anime screencap, masterpiece, high score, absurdres",
+                 negative_prompt="lowres, bad anatomy, bad hands, text, watermark, worst quality, low score, blurry",
+                 width=832, height=1216, num_inference_steps=25, guidance_scale=5.0, generator=torch.Generator().manual_seed(3)).images[0]
+        img.save(still); del sd; gc.collect(); log("still drawn")
+    P = {"a": "Anime style. The young woman with glasses smiles and talks to the camera, nodding gently, her hair moving slightly, warm classroom light. 2D anime animation.",
+         "b": "Anime style. The young woman with glasses looks surprised, raises her eyebrows, then laughs and tilts her head, blinking. 2D anime animation."}[CLIP]
+    R = snapshot_download("Lightricks/LTX-Video-0.9.7-distilled", allow_patterns=["*.json", "*.txt", "*.model", "tokenizer/*", "text_encoder/*", "vae/*"])
+    CK = snapshot_download("Lightricks/LTX-Video", allow_patterns=["ltxv-2b-0.9.8-distilled.safetensors"])
+    te = T5EncoderModel.from_pretrained(R, subfolder="text_encoder", torch_dtype=torch.bfloat16)
+    pipe = LTXConditionPipeline.from_pretrained(R, text_encoder=te, transformer=None, vae=None, torch_dtype=torch.bfloat16)
+    with torch.no_grad():
+        pe, pm, _, _ = pipe.encode_prompt(P, NEG, do_classifier_free_guidance=False, device="cpu")
+    del te; pipe.text_encoder = None; gc.collect(); log("text encoded")
+    pipe.transformer = LTXVideoTransformer3DModel.from_single_file(f"{CK}/ltxv-2b-0.9.8-distilled.safetensors", torch_dtype=torch.float32)
+    pipe.vae = AutoencoderKLLTXVideo.from_pretrained(R, subfolder="vae", torch_dtype=torch.float32)
+    pipe.vae.enable_tiling(); pe = pe.float(); log("loaded")
+    cond = [LTXVideoCondition(image=Image.open(still).convert("RGB").resize((W, H)), frame_index=0)]
+    v = pipe(conditions=cond, prompt_embeds=pe, prompt_attention_mask=pm, width=W, height=H, num_frames=F,
+             timesteps=[1000, 993, 987, 981, 975, 909, 725, 0.03], guidance_scale=1.0, decode_timestep=0.05,
+             decode_noise_scale=0.025, image_cond_noise_scale=0.0, num_inference_steps=STEPS, generator=g,
+             callback_on_step_end=step_cb).frames[0]
 else:
     sys.exit(f"unknown model {M}")
 gen = time.time() - t0
