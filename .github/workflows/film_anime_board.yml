@@ -41,7 +41,14 @@ jobs:
       - name: Draw storyboard
         env:
           COMMIT_CMD: cd $GITHUB_WORKSPACE/film && git add -A film/microdrama/$SERIES && git commit -qm "anime storyboard progress [skip ci]" && git push -q origin HEAD:$B || true
-        run: timeout 19500 python engine/film_anime_board/anime_board.py film/film/microdrama $SERIES $EP
+        run: timeout 19000 python engine/film_anime_board/anime_board.py film/film/microdrama $SERIES $EP
+      - name: Animate panels into short shots
+        env:
+          COMMIT_CMD: cd $GITHUB_WORKSPACE/film && git add -A film/microdrama/$SERIES && git commit -qm "anime motion progress [skip ci]" && git push -q origin HEAD:$B || true
+        run: |
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          pip install -q imageio imageio-ffmpeg sentencepiece
+          left=$(( 20000 - SECONDS )); [ $left -gt 900 ] && timeout $left python engine/film_anime_board/animate.py film/film/microdrama $SERIES $EP || echo "out of time, re-run to continue"
       - name: Open PR on film
         if: always()
         run: |
