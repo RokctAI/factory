@@ -141,11 +141,63 @@ jobs:
           # errors and warnings block, infos never do.
           flutter analyze --no-fatal-infos
 
+  # lms checks moved here from agent's own workflows (clean_head.yml,
+  # voice_families.yml, sample_animations_check.yml) so they stop using paid
+  # private-repo minutes. Read-only: never commits or pushes to agent.
+  lms-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout RokctAI/agent
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/agent
+          token: ${{ secrets.MONOREPO_PAT }}
+          ref: ${{ github.event.client_payload.sha || 'main' }}
+          path: agent
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@v1
+
+      - name: Install tools
+        run: python -m pip install --quiet Pillow pytest
+
+      # Same drift gate as shared-workflows universal-clean-head.yml generic
+      # mode: regenerate committed assets, then require a clean tree
+      # (.rokct/ and pubspec.lock excluded).
+      - name: Clean HEAD (committed generated assets)
+        working-directory: agent
+        run: |
+          bash .github/scripts/regenerate_committed_assets.sh
+          drift=$(git status --porcelain -- . ':(exclude).rokct' ':(exclude)**/pubspec.lock')
+          if [ -n "$drift" ]; then
+            echo "::error::Committed generated files are stale. Regenerate and commit:"
+            echo "$drift"
+            exit 1
+          fi
+          echo "Clean HEAD: no drift."
+
+      - name: Voice families (same-source voices never share a session)
+        working-directory: agent
+        run: python3 lms/team/scripts/check_voice_families.py
+
+      - name: Lesson animations (boards fresh and supported)
+        working-directory: agent
+        run: |
+          python lms/team/scripts/sample_animations.py --check
+          python -m pytest -q lms/team/scripts/tests/test_sample_animations.py
+
   # Posts ONE combined commit status back onto the dispatched agent SHA so the
   # verdict shows up on agent PRs/commits. Only meaningful for dispatched runs,
   # hence the client_payload.sha guard.
   status-report:
-    needs: [python-checks, flutter-analyze]
+    needs: [python-checks, flutter-analyze, lms-checks]
     if: ${{ always() && github.event.client_payload.sha != '' && github.event.client_payload.sha != null }}
     runs-on: ubuntu-latest
     steps:
@@ -155,14 +207,15 @@ jobs:
           AGENT_SHA: ${{ github.event.client_payload.sha }}
           PY_RESULT: ${{ needs.python-checks.result }}
           FLUTTER_RESULT: ${{ needs.flutter-analyze.result }}
+          LMS_RESULT: ${{ needs.lms-checks.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "${PY_RESULT}" = "success" ] && [ "${FLUTTER_RESULT}" = "success" ]; then
+          if [ "${PY_RESULT}" = "success" ] && [ "${FLUTTER_RESULT}" = "success" ] && [ "${LMS_RESULT}" = "success" ]; then
             state="success"
-            description="python-checks + flutter-analyze passed"
+            description="python, flutter and lms checks passed"
           else
             state="failure"
-            description="python: ${PY_RESULT}, flutter: ${FLUTTER_RESULT}"
+            description="python: ${PY_RESULT}, flutter: ${FLUTTER_RESULT}, lms: ${LMS_RESULT}"
           fi
 
           payload=$(jq -n \
