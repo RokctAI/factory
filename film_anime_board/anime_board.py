@@ -16,7 +16,7 @@ EPD = S / "episodes" / f"ep{EP}_board"; EPD.mkdir(parents=True, exist_ok=True)
 t0 = time.time(); log = lambda *a: print(f"[{time.time()-t0:6.0f}s]", *a, flush=True)
 save = lambda: subprocess.run(os.environ.get("COMMIT_CMD", "true"), shell=True)
 STYLE = "anime screencap, masterpiece, high score, absurdres, South African township setting"
-NEG = "light skin, pale skin, tan skin, european features, thin nose, straight hair, crop top, midriff, tank top, shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, abstract, light streaks, swirls, glitter, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
+NEG = "light skin, pale skin, tan skin, european features, thin nose, straight hair, crop top, midriff, tank top, shorts, bare legs, miniskirt, sunglasses, cleavage, revealing clothes, sexy, seductive, bare shoulders, large breasts, picture frame, mirror, blue hair, purple hair, grey hair, abstract, multiple faces, floating heads, extra people, disembodied face, collage, light streaks, swirls, glitter, lowres, bad anatomy, bad hands, extra fingers, text, watermark, signature, worst quality, low score, blurry, white people, east asian"
 W, H, STEPS = 768, 1344, 20   # vertical 9:16
 
 def desc(name):

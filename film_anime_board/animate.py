@@ -20,7 +20,7 @@ W, H, F, FPS = 512, 896, 73, 24   # 3 s vertical
 NEG = "worst quality, blurry, jittery, distorted face, deformed hands, morphing, text, watermark"
 R = snapshot_download("Lightricks/LTX-Video-0.9.7-distilled", allow_patterns=["*.json", "*.txt", "*.model", "tokenizer/*", "text_encoder/*", "vae/*"])
 CK = snapshot_download("Lightricks/LTX-Video", allow_patterns=["ltxv-2b-0.9.8-distilled.safetensors"])
-todo = [r for r in rows if (EPD / f"{int(r[0]):02d}.png").exists() and not (EPD / f"{int(r[0]):02d}.mp4").exists()]
+todo = [r for r in rows if (EPD / f"{int(r[0]):02d}.png").exists() and (f"{int(r[0]):02d}" in os.environ.get("REDRAW","").split(",") or not (EPD / f"{int(r[0]):02d}.mp4").exists())]
 te = T5EncoderModel.from_pretrained(R, subfolder="text_encoder", torch_dtype=torch.bfloat16)
 pipe = LTXConditionPipeline.from_pretrained(R, text_encoder=te, transformer=None, vae=None, torch_dtype=torch.bfloat16)
 emb = {}
