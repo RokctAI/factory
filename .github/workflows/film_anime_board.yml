@@ -20,6 +20,7 @@ jobs:
       SERIES: ${{ github.event.inputs.series || 'glass_sneakers' }}
       EP: ${{ github.event.inputs.episode || '01' }}
       REDRAW: "01,06"
+      SEED: "23"
       GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
     steps:
       - uses: actions/checkout@v4
