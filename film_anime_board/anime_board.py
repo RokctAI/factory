@@ -54,7 +54,7 @@ def todo(r):
 for r in rows:
     f, need = todo(r)
     if not need or who(r[3], cast): continue
-    pipe(f"{r[3]} white canvas sneaker shoe clearly visible, sewing machine, no humans, still life, object focus, workshop table, clearly drawn shapes, {frame_of(r[2].lower())}, detailed, cinematic lighting, {STYLE}",
+    pipe(f"{r[3]}, no humans, still life, object focus, workshop table, clearly drawn shapes, {frame_of(r[2].lower())}, detailed, cinematic lighting, {STYLE}",
          negative_prompt=NEG, width=W, height=H, num_inference_steps=STEPS, guidance_scale=6.0, generator=g()).images[0].save(f)
     log("panel", f.name); save(); gc.collect()
 # 2b. character shots: face locked to the actor picture of the first character named
