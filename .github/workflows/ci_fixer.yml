@@ -214,6 +214,12 @@ jobs:
           echo "Files for the AI: $(wc -l < "$RUNNER_TEMP/files.txt") (names not printed)."
           echo "AI_GO=1" >> "$GITHUB_ENV"
 
+      - name: Set up Python for Aider
+        if: env.AI_GO == '1'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Run Aider on Groq (only GROQ_API_KEY in this step)
         if: env.AI_GO == '1'
         working-directory: target
@@ -227,7 +233,12 @@ jobs:
           # is cut off from workflow-command parsing.
           set +x
           echo "::stop-commands::$(openssl rand -hex 16)"
-          python -m pip install --quiet aider-chat > /dev/null 2>&1
+          # Own venv: installing into the runner's system Python failed (exit 1 on
+          # pip, before Aider ever started). pip's own errors are safe to show.
+          python3 -m venv "$RUNNER_TEMP/aider-venv"
+          "$RUNNER_TEMP/aider-venv/bin/pip" install --quiet aider-chat > "$RUNNER_TEMP/pip.log" 2>&1 \
+            || { tail -n 20 "$RUNNER_TEMP/pip.log"; exit 1; }
+          export PATH="$RUNNER_TEMP/aider-venv/bin:$PATH"
           mapfile -t FILES < "$RUNNER_TEMP/files.txt"
           aider --model "$GROQ_MODEL" --yes-always --no-auto-commits --no-gitignore \
             --no-check-update --no-show-model-warnings --no-stream --no-pretty \
