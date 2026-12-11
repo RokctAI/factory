@@ -58,7 +58,7 @@ jobs:
             --select=E9,F63,F7,F82,E,W,C90,F \
             --ignore=E501,W503,W504,F401,F841 \
             --exclude ".github,.git,node_modules,env,venv,.venv,__pycache__" \
-            --output-format=text > ruff_output.txt 2>&1 || true
+            --output-format=concise > ruff_output.txt 2>&1 || true
 
           cat ruff_output.txt
 
