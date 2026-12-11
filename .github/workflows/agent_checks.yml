@@ -123,6 +123,24 @@ jobs:
           ref: ${{ github.event.client_payload.sha || 'main' }}
           path: agent
 
+      # agent's Dart packages use path deps on sibling SDK repos
+      # (../../../core/..., ../../../productivity/...), so check them out beside it.
+      - name: Checkout RokctAI/core (path deps)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/core
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: core
+          persist-credentials: false
+
+      - name: Checkout RokctAI/productivity (path deps)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/productivity
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: productivity
+          persist-credentials: false
+
       - name: Setup Flutter (cached)
         uses: subosito/flutter-action@v2
         with:
