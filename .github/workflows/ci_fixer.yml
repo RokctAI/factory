@@ -32,6 +32,11 @@ on:
   schedule:
     - cron: '*/20 * * * *'
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Only look at this PR, as owner/repo#number (optional)"
+        required: false
+        default: ''
   workflow_run:
     workflows:
       - SDK CI (Offloaded)
@@ -68,6 +73,7 @@ jobs:
       - name: Find one PR with a failed check
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          TARGET: ${{ inputs.target || '' }}
         run: |
           [ -n "$GH_TOKEN" ] || { echo "::warning::MONOREPO_PAT not available; fixer off."; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; }
           found=""
@@ -76,6 +82,7 @@ jobs:
                 --jq '.[] | select(.head.repo.full_name == .base.repo.full_name and .head.ref != "main" and (.draft|not)) | "\(.number),\(.head.ref),\(.head.sha)"' 2>/dev/null); do
               IFS=, read -r pr ref sha <<< "$row"
               [[ "$pr" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && "$ref" =~ ^[A-Za-z0-9._/-]+$ ]] || continue
+              [ -z "$TARGET" ] || [ "$TARGET" = "$repo#$pr" ] || continue
               # Attempts so far on this PR (scripted 1, AI 2): skip spent PRs so others are not starved.
               msgs=$(gh api "repos/$repo/pulls/$pr/commits?per_page=100" --jq '.[].commit.message | split("\n")[0]')
               ai=$(grep -c '^ci-fix(ai):' <<< "$msgs" || true)
@@ -319,6 +326,13 @@ jobs:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
           WKEY_B64: ${{ needs.fix.outputs.wkey }}
         run: |
+          # When regenerating cannot fix this head commit, leave a one-per-commit note
+          # so the next scan moves on (to the AI step for other PRs). Without it the
+          # scan picked the same PR every run and nothing else was ever tried.
+          gave_up() {
+            gh api "repos/$T_REPO/issues/$T_PR/comments" -f body="🤖 CI fixer could not fix **Clean HEAD** on $T_SHA: $1. Needs a human.
+          <!-- ci-fixer-tried:$T_SHA -->" >/dev/null || true
+          }
           P="$RUNNER_TEMP/regen.patch"
           WRAP=$(printf '%s:%s' "$GH_TOKEN" "$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)
           base64 -d <<< "$WKEY_B64" > "$RUNNER_TEMP/k.enc"
@@ -326,12 +340,12 @@ jobs:
           openssl cms -decrypt -binary -inform DER -inkey "$RUNNER_TEMP/k.pem" \
             -in "$RUNNER_TEMP/regen/regen.patch.enc" -out "$P" || { echo "::error::Could not decrypt the patch."; exit 1; }
           rm -f "$RUNNER_TEMP/k.pem"
-          [ -s "$P" ] || { echo "::warning::Regenerating changed nothing."; exit 0; }
+          [ -s "$P" ] || { echo "::warning::Regenerating changed nothing."; gave_up "regenerating the committed assets changed nothing"; exit 0; }
           git -c core.hooksPath=/dev/null clone -q --depth 1 --branch "$T_REF" \
             "https://x-access-token:${GH_TOKEN}@github.com/${T_REPO}.git" target
           cd target
           [ "$(git rev-parse HEAD)" = "$T_SHA" ] || { echo "Branch moved; skipping."; exit 0; }
-          if git apply --index --check "$P" 2>/dev/null; then git apply --index "$P"; else echo "::error::Patch does not apply."; exit 1; fi
+          if git apply --index --check "$P" 2>/dev/null; then git apply --index "$P"; else echo "::error::Patch does not apply."; gave_up "the regenerated patch does not apply"; exit 1; fi
           git diff --cached --name-only | grep -qE '^(\.github|\.rokct)/' && { echo "::error::Regenerated output touches .github/ or .rokct/; refusing."; exit 1; }
           git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" -c core.hooksPath=/dev/null \
             commit -q -m "chore(clean-head): auto-regenerate committed assets"
