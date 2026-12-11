@@ -253,6 +253,9 @@ jobs:
             --chat-history-file /dev/null --input-history-file /dev/null --llm-history-file /dev/null \
             --message-file "$RUNNER_TEMP/prompt.txt" -- "${FILES[@]}" > "$RUNNER_TEMP/aider.log" 2>&1 \
             && echo "Aider finished." || echo "Aider exited with an error."
+          # Safe diagnostics only: error class names and edit counts, never content.
+          echo "Aider error kinds: $(grep -oE '\b[A-Za-z]+(Error|Exception)\b' "$RUNNER_TEMP/aider.log" | sort -u | head -n 5 | tr '\n' ' ')"
+          echo "Edits applied: $(grep -c '^Applied edit to' "$RUNNER_TEMP/aider.log" || true); edit blocks that failed: $(grep -c 'SearchReplaceNoExactMatch\|did not match' "$RUNNER_TEMP/aider.log" || true)"
           rm -rf .aider* "$RUNNER_TEMP/aider.log" "$RUNNER_TEMP/prompt.txt" "$RUNNER_TEMP/failed.log" || true
           # Keep only edits to the files that were sent; anything else Aider wrote is dropped.
           git ls-files -m -o --exclude-standard | grep -vxF -f "$RUNNER_TEMP/files.txt" \
