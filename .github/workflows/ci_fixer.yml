@@ -232,6 +232,7 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API }}
           GROQ_MODEL: ${{ vars.CI_FIXER_MODEL || 'groq/openai/gpt-oss-120b' }}
+          GROQ_BACKUP_MODELS: groq/llama-3.3-70b-versatile groq/openai/gpt-oss-20b
         run: |
           # Factory is public, so its run logs are public. Nothing from the prompt,
           # the files, Aider or Groq is printed: Aider writes into the files only,
@@ -246,17 +247,24 @@ jobs:
             || { tail -n 20 "$RUNNER_TEMP/pip.log"; exit 1; }
           export PATH="$RUNNER_TEMP/aider-venv/bin:$PATH"
           mapfile -t FILES < "$RUNNER_TEMP/files.txt"
-          aider --model "$GROQ_MODEL" --yes-always --no-auto-commits --no-gitignore \
-            --no-check-update --no-show-model-warnings --no-stream --no-pretty \
-            --no-suggest-shell-commands --no-detect-urls --map-tokens 0 \
-            --no-auto-lint --no-auto-test --analytics-disable --no-restore-chat-history \
-            --chat-history-file /dev/null --input-history-file /dev/null --llm-history-file /dev/null \
-            --message-file "$RUNNER_TEMP/prompt.txt" -- "${FILES[@]}" > "$RUNNER_TEMP/aider.log" 2>&1 \
-            && echo "Aider finished." || echo "Aider exited with an error."
-          # Safe diagnostics only: error class names and edit counts, never content.
-          echo "Aider error kinds: $(grep -oE '\b[A-Za-z]+(Error|Exception)\b' "$RUNNER_TEMP/aider.log" | sort -u | head -n 5 | tr '\n' ' ')"
-          echo "Limit hit: $(grep -oiE 'tokens per (minute|day)|requests per (minute|day)|\b(TPM|TPD|RPM|RPD)\b|model_decommissioned|model_not_found|organization_restricted|Request too large' "$RUNNER_TEMP/aider.log" | sort -u | head -n 3 | tr '\n' ' ')"
-          echo "Edits applied: $(grep -c '^Applied edit to' "$RUNNER_TEMP/aider.log" || true); edit blocks that failed: $(grep -c 'SearchReplaceNoExactMatch\|did not match' "$RUNNER_TEMP/aider.log" || true)"
+          # Groq's daily token cap is per model, so when one model is out for the
+          # day (TPD) try the next. Safe diagnostics only: error kinds and counts.
+          for M in "$GROQ_MODEL" $GROQ_BACKUP_MODELS; do
+            aider --model "$M" --yes-always --no-auto-commits --no-gitignore \
+              --no-check-update --no-show-model-warnings --no-stream --no-pretty \
+              --no-suggest-shell-commands --no-detect-urls --map-tokens 0 \
+              --no-auto-lint --no-auto-test --analytics-disable --no-restore-chat-history \
+              --chat-history-file /dev/null --input-history-file /dev/null --llm-history-file /dev/null \
+              --message-file "$RUNNER_TEMP/prompt.txt" -- "${FILES[@]}" > "$RUNNER_TEMP/aider.log" 2>&1 \
+              && echo "Aider finished ($M)." || echo "Aider exited with an error ($M)."
+            echo "Aider error kinds: $(grep -oE '\b[A-Za-z]+(Error|Exception)\b' "$RUNNER_TEMP/aider.log" | sort -u | head -n 5 | tr '\n' ' ')"
+            LIMIT=$(grep -oiE 'tokens per (minute|day)|requests per (minute|day)|\b(TPM|TPD|RPM|RPD)\b|model_decommissioned|model_not_found|organization_restricted|Request too large' "$RUNNER_TEMP/aider.log" | sort -u | head -n 3 | tr '\n' ' ')
+            echo "Limit hit: ${LIMIT:-none}"
+            echo "Edits applied: $(grep -c '^Applied edit to' "$RUNNER_TEMP/aider.log" || true)"
+            echo "USED_MODEL=$M" >> "$GITHUB_ENV"
+            [ -n "$(git status --porcelain)" ] && break
+            grep -qiE 'TPD|tokens per day|RPD|requests per day|model_not_found|model_decommissioned' <<< "$LIMIT" || break
+          done
           rm -rf .aider* "$RUNNER_TEMP/aider.log" "$RUNNER_TEMP/prompt.txt" "$RUNNER_TEMP/failed.log" || true
           # Keep only edits to the files that were sent; anything else Aider wrote is dropped.
           git ls-files -m -o --exclude-standard | grep -vxF -f "$RUNNER_TEMP/files.txt" \
@@ -268,8 +276,8 @@ jobs:
         working-directory: target
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
-          GROQ_MODEL: ${{ vars.CI_FIXER_MODEL || 'groq/openai/gpt-oss-120b' }}
         run: |
+          GROQ_MODEL="${USED_MODEL:-groq}"
           . "$RUNNER_TEMP/lib.sh"
           git add -A
           if git diff --cached --quiet; then echo "::warning::The AI made no change."; gave_up "the AI ($GROQ_MODEL) made no change"; exit 0; fi
