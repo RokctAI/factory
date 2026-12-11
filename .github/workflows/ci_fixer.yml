@@ -232,7 +232,7 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API }}
           GROQ_MODEL: ${{ vars.CI_FIXER_MODEL || 'groq/openai/gpt-oss-120b' }}
-          GROQ_BACKUP_MODELS: groq/qwen/qwen3.6-27b groq/openai/gpt-oss-20b
+          GROQ_BACKUP_MODELS: groq/openai/gpt-oss-20b
         run: |
           # Factory is public, so its run logs are public. Nothing from the prompt,
           # the files, Aider or Groq is printed: Aider writes into the files only,
