@@ -190,7 +190,12 @@ jobs:
           : > "$RUNNER_TEMP/failed.log"
           for r in $T_RUNS; do gh run view "$r" --repo "$GITHUB_REPOSITORY" --log-failed >> "$RUNNER_TEMP/failed.log" 2>/dev/null || true; done
           for j in $T_JOBS; do GH_TOKEN="$PAT" gh api "repos/$T_REPO/actions/jobs/$j/logs" >> "$RUNNER_TEMP/failed.log" 2>/dev/null || true; done
-          tail -n 200 "$RUNNER_TEMP/failed.log" | cut -c1-400 > "$RUNNER_TEMP/failed.tail"; mv "$RUNNER_TEMP/failed.tail" "$RUNNER_TEMP/failed.log"
+          # Lead with lines that point at a file:line (ruff, analyzer, pytest), then the
+          # tail. A plain tail lost them when several jobs failed (one job's noise
+          # pushed another job's findings out of the window).
+          { grep -E '[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+' "$RUNNER_TEMP/failed.log" | grep -v '##\[' | head -n 120
+            echo '--- log tail ---'; tail -n 80 "$RUNNER_TEMP/failed.log"; } | cut -c1-400 > "$RUNNER_TEMP/failed.tail"
+          mv "$RUNNER_TEMP/failed.tail" "$RUNNER_TEMP/failed.log"
           [ -s "$RUNNER_TEMP/failed.log" ] || { echo "::warning::Could not read the failing logs."; GH_TOKEN="$PAT" gave_up "it could not read the failing logs"; exit 0; }
           {
             echo "These CI checks failed on this branch of $T_REPO: $T_FAILED. The last lines of the failing log are below."
