@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/core/utils/rokct_media/rokct_media/compose/ad.schema.json",
+  "schema_version": 1,
+  "id": "sticks_new_hire_30",
+  "client": "Sticks",
+  "title": "Every hire gets a Stick",
+  "notes": "30s two-voice dialogue in a Cape Town office, plus an announcer close. Facts from the Sticks magazine, RokctAI/agent .rokct/sessions/magazine-2026-12/index.html (Feature 07: every hire can get a Stick, as a junior that drafts or a PA for diary, calls, filing and follow-ups; Feature 06: the chief-of-staff Stick sends the owner a brief). Pricing line: one plan covers unlimited Sticks; never a price per Stick.",
+  "duration_s": 30,
+  "format": "dialogue",
+  "cast": {
+    "owner": {"voice": "tutor_007"},
+    "hire": {"voice": "tutor_012"},
+    "announcer": {"voice": "assistant_002"}
+  },
+  "script": [
+    {"speaker": "owner", "text": "Joe, welcome to the team. Meet your Stick.", "pause_after_s": 0.25, "delivery": "warm, proud"},
+    {"speaker": "hire", "text": "My own Stick? What does it do?", "pause_after_s": 0.2, "delivery": "curious"},
+    {"speaker": "owner", "text": "It's your PA. Your diary, your calls, your filing, your follow-ups.", "pause_after_s": 0.25, "delivery": "easy, matter-of-fact"},
+    {"speaker": "hire", "text": "So I get to do the real work?", "pause_after_s": 0.2, "delivery": "delighted"},
+    {"speaker": "owner", "text": "Exactly. And mine sends me a brief on the whole business.", "pause_after_s": 0.35, "delivery": "smiling"},
+    {"speaker": "announcer", "text": "Sticks. A Stick for you, and for everyone you hire. One plan, as many Sticks as you need. use sticks dot com.", "delivery": "clear, upbeat close"}
+  ],
+  "music": {"bed": "builtin:corporate", "seed": 2, "level_db": -7, "duck_db": -12, "intro_s": 1.2, "outro_min_s": 1.0},
+  "sfx": [
+    {"file": "builtin:ding", "segment": 0, "anchor": "start", "offset_s": -0.35, "gain_db": -9}
+  ],
+  "timing": {"fit": "speed_up", "max_stretch": 0.08},
+  "render": {"mode": "auto", "seed": 7},
+  "output": {"formats": ["wav", "mp3"], "sample_rate": 44100, "loudness_lufs": -23, "true_peak_dbtp": -1}
+}
