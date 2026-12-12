@@ -239,9 +239,10 @@ def render_lesson(args, r: dict, built: list[dict], stems: Path, records: Path, 
         args.seed_rounds = tuple([s + shift for s in rnd] for rnd in LESSON_SEED_ROUNDS)
         work = Path(args.work).resolve() / r["lesson_id"] / args.persona / f"shift{shift}"
         remaining += R.drive(group, work, ref, scripts, args, label, install, write)
-        shutil.rmtree(work, ignore_errors=True)
         if remaining:
+            # Keep the takes so far: the next run resumes from them (CI caches --work).
             break
+        shutil.rmtree(work, ignore_errors=True)
     remaining += [it["id"] for g in groups.values() for it in g
                   if it["id"] not in lines and it["id"] not in failed and it["id"] not in remaining]
     write(remaining)

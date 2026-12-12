@@ -283,6 +283,17 @@ jobs:
         if: steps.asr.outputs.cache-hit != 'true'
         run: python -c "import os; from faster_whisper import WhisperModel; WhisperModel(os.environ['ASR_MODEL'], device='cpu', compute_type='int8', download_root=os.environ['ASR_DOWNLOAD_ROOT'])"
 
+      # Takes a run made before its time budget ran out, so the next run
+      # resumes those lines instead of starting them over (they never
+      # finished on CPU otherwise: no new lesson audio 2026-11-24..12-12).
+      - name: Restore unfinished takes
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/lesson_audio
+          key: lesson-audio-work-${{ matrix.persona }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            lesson-audio-work-${{ matrix.persona }}-
+
       # Checkpoints (lesson_stems.py push) upload the passed stems to the
       # pre-release and commit the lesson records as the job goes; the push
       # after the render is the final one.
@@ -303,6 +314,13 @@ jobs:
             --model-path "$model_path" --work "$RUNNER_TEMP/lesson_audio" \
             --checkpoint-cmd "$(printf '%q ' "${push[@]}")"
           "${push[@]}"
+
+      - name: Save unfinished takes
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/lesson_audio
+          key: lesson-audio-work-${{ matrix.persona }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   animations:
     name: Export Manim scenes
