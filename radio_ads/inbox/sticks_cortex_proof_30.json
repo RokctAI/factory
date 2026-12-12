@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/core/utils/rokct_media/rokct_media/compose/ad.schema.json",
+  "schema_version": 1,
+  "id": "sticks_cortex_proof_30",
+  "client": "Sticks",
+  "title": "Can a Stick really run a business?",
+  "notes": "30s two-voice spot: a sceptical caller and an announcer. Facts from the Sticks magazine, RokctAI/agent .rokct/sessions/magazine-2026-12/index.html (page 10: Cortex is the public proof, where a Stick runs a real agency in the open).",
+  "duration_s": 30,
+  "format": "spot",
+  "cast": {
+    "caller": {"voice": "tutor_010"},
+    "announcer": {"voice": "assistant_003"}
+  },
+  "script": [
+    {"speaker": "caller", "text": "A Stick that runs a business? Ag, come on.", "pause_after_s": 0.3, "delivery": "sceptical, amused"},
+    {"speaker": "announcer", "text": "Meet Cortex Agency. A design and engineering agency, run by a Stick, in the open.", "pause_after_s": 0.3, "delivery": "calm, confident"},
+    {"speaker": "announcer", "text": "Your Stick can do the same: keep the work moving, send you a brief, and wait for your yes on anything big.", "pause_after_s": 0.3, "delivery": "matter-of-fact"},
+    {"speaker": "caller", "text": "Okay. Now I want one.", "pause_after_s": 0.35, "delivery": "won over"},
+    {"speaker": "announcer", "text": "Sticks. Put a Stick to work in your business. use sticks dot com.", "delivery": "upbeat close"}
+  ],
+  "music": {"bed": "builtin:corporate", "seed": 4, "level_db": -7, "duck_db": -12, "intro_s": 1.2, "outro_min_s": 1.0},
+  "sfx": [
+    {"file": "builtin:whoosh", "segment": 1, "anchor": "start", "offset_s": -0.3, "gain_db": -10}
+  ],
+  "timing": {"fit": "speed_up", "max_stretch": 0.08},
+  "render": {"mode": "auto", "seed": 7},
+  "output": {"formats": ["wav", "mp3"], "sample_rate": 44100, "loudness_lufs": -23, "true_peak_dbtp": -1}
+}

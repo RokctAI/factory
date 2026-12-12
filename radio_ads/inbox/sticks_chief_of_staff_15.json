@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/core/utils/rokct_media/rokct_media/compose/ad.schema.json",
+  "schema_version": 1,
+  "id": "sticks_chief_of_staff_15",
+  "client": "Sticks",
+  "title": "A chief of staff that never clocks out",
+  "notes": "15s single-voice spot, Johannesburg. Facts from the Sticks magazine, RokctAI/agent .rokct/sessions/magazine-2026-12/index.html (Feature 06 Operator mode: the chief-of-staff Stick runs the company's rhythm and sends a brief on business performance). The site is read as 'use sticks dot com' so the voice says the address clearly.",
+  "duration_s": 15,
+  "format": "single-voice",
+  "cast": {
+    "host": {"voice": "tutor_008"}
+  },
+  "script": [
+    {"speaker": "host", "text": "Joburg, who runs your business while you're out selling?", "pause_after_s": 0.3, "delivery": "friendly, knowing"},
+    {"speaker": "host", "text": "A Stick. It keeps things on track and sends you a brief.", "pause_after_s": 0.3, "delivery": "confident"},
+    {"speaker": "host", "text": "Sticks. use sticks dot com.", "delivery": "upbeat sign-off"}
+  ],
+  "music": {"bed": "builtin:upbeat", "seed": 1, "level_db": -6, "duck_db": -12, "intro_s": 1.2, "outro_min_s": 1.0},
+  "sfx": [
+    {"file": "builtin:whoosh", "segment": 1, "anchor": "start", "offset_s": -0.3, "gain_db": -10}
+  ],
+  "timing": {"fit": "speed_up", "max_stretch": 0.08},
+  "render": {"mode": "auto", "seed": 7},
+  "output": {"formats": ["wav", "mp3"], "sample_rate": 44100, "loudness_lufs": -23, "true_peak_dbtp": -1}
+}

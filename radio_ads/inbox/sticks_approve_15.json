@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/core/utils/rokct_media/rokct_media/compose/ad.schema.json",
+  "schema_version": 1,
+  "id": "sticks_approve_15",
+  "client": "Sticks",
+  "title": "You press Approve",
+  "notes": "15s announcer spot, Cape Town. Facts from the Sticks magazine, RokctAI/agent .rokct/sessions/magazine-2026-12/index.html (Feature 06: approval limits set what a Stick may do alone and what waits for the owner's Approve; Feature 07: a PA Stick handles diary, calls, filing and follow-ups).",
+  "duration_s": 15,
+  "format": "spot",
+  "cast": {
+    "announcer": {"voice": "assistant_002"}
+  },
+  "script": [
+    {"speaker": "announcer", "text": "Hello, Cape Town! Your Stick handles the diary, the calls and the follow-ups.", "pause_after_s": 0.3, "delivery": "bright, warm"},
+    {"speaker": "announcer", "text": "Anything big waits for you to press Approve.", "pause_after_s": 0.35, "delivery": "reassuring"},
+    {"speaker": "announcer", "text": "Sticks. use sticks dot com.", "delivery": "clear sign-off"}
+  ],
+  "music": {"bed": "builtin:corporate", "seed": 3, "level_db": -7, "duck_db": -12, "intro_s": 1.2, "outro_min_s": 1.0},
+  "sfx": [
+    {"file": "builtin:ding", "segment": 1, "anchor": "end", "offset_s": 0.05, "gain_db": -8}
+  ],
+  "timing": {"fit": "speed_up", "max_stretch": 0.08},
+  "render": {"mode": "auto", "seed": 7},
+  "output": {"formats": ["wav", "mp3"], "sample_rate": 44100, "loudness_lufs": -23, "true_peak_dbtp": -1}
+}

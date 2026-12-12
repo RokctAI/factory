@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/core/utils/rokct_media/rokct_media/compose/ad.schema.json",
+  "schema_version": 1,
+  "id": "sticks_runs_the_rhythm_30",
+  "client": "Sticks",
+  "title": "Six a.m. in Joburg",
+  "notes": "30s single-voice spot, Johannesburg. Facts from the Sticks magazine, RokctAI/agent .rokct/sessions/magazine-2026-12/index.html (Feature 06: the chief-of-staff Stick runs the company's rhythm and sends a brief on performance, approval limits decide what waits for Approve; Feature 08: email, calendar and accounting are core connectors).",
+  "duration_s": 30,
+  "format": "single-voice",
+  "cast": {
+    "host": {"voice": "tutor_009"}
+  },
+  "script": [
+    {"speaker": "host", "text": "Six a.m. in Joburg. You're in traffic, but your business is already moving.", "pause_after_s": 0.35, "delivery": "calm, scene-setting"},
+    {"speaker": "host", "text": "Your Stick has read the mail and sent you a brief on how the business is doing.", "pause_after_s": 0.3, "delivery": "confident"},
+    {"speaker": "host", "text": "You set the limits. It works inside them. Anything big waits for your Approve.", "pause_after_s": 0.35, "delivery": "steady, reassuring"},
+    {"speaker": "host", "text": "It connects to your email, your calendar and your accounting.", "pause_after_s": 0.3, "delivery": "brisk"},
+    {"speaker": "host", "text": "Sticks. You lead, your Stick keeps it running. use sticks dot com.", "delivery": "upbeat sign-off"}
+  ],
+  "music": {"bed": "builtin:upbeat", "seed": 2, "level_db": -6, "duck_db": -12, "intro_s": 1.2, "outro_min_s": 1.0},
+  "sfx": [
+    {"file": "builtin:hooter", "at_s": 0.15, "gain_db": -6}
+  ],
+  "timing": {"fit": "speed_up", "max_stretch": 0.08},
+  "render": {"mode": "auto", "seed": 7},
+  "output": {"formats": ["wav", "mp3"], "sample_rate": 44100, "loudness_lufs": -23, "true_peak_dbtp": -1}
+}
