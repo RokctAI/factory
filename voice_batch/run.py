@@ -47,6 +47,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -167,7 +168,36 @@ def render_rounds(items: list[dict], work: Path, ref: Path, scripts: Path, args,
     history: dict[str, list] = {}   # per line: each round's failing gates (qc_failed.json)
     rounds = getattr(args, "seed_rounds", SEED_ROUNDS)
     near_miss = getattr(args, "near_miss_words", 0)
+    # Resume: a run that hit the time budget leaves its takes and how far it
+    # got (state.json) in `work`, which CI keeps between runs. Without this a
+    # long part restarted at round 1 every run and never finished (CPU takes
+    # run ~10x real time; nothing new from 2026-11-24 to 2026-12-12).
+    state_path = work / "state.json"
+    first = 1
+    saved = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    if saved and not (saved.get("text_of") == text_of and saved.get("rounds") == [list(r) for r in rounds]):
+        # The lines changed since that run: its takes are for other text.
+        shutil.rmtree(work / "takes", ignore_errors=True)
+        index_path.unlink(missing_ok=True)
+        state_path.unlink()
+        index, saved = {}, {}
+    if saved:
+        first = saved["next_round"]
+        pending = set(saved["pending"]) & set(text_of)
+        history = saved.get("history", {})
+        results = saved.get("results", [])
+        print(f"{label}: resuming at round {first} with {len(pending)} sentence(s) left", flush=True)
+
+    def save_state(next_round: int) -> None:
+        state_path.write_text(json.dumps({"text_of": text_of, "rounds": [list(r) for r in rounds],
+                                          "next_round": next_round, "pending": sorted(pending),
+                                          "history": history, "results": results}), encoding="utf-8")
+
     for rnd, seeds in enumerate(rounds, 1):
+        if rnd < first:
+            continue
+        if not pending:
+            break
         jobs = []
         for key in sorted(pending):
             for seed in seeds:
@@ -183,7 +213,8 @@ def render_rounds(items: list[dict], work: Path, ref: Path, scripts: Path, args,
             index[j["out"]] = {"key": j["key"], "seed": j["seed"]}
         t0 = time.time()
         index_path.write_text(json.dumps(index, indent=1), encoding="utf-8")
-        (work / "jobs.json").write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
+        (work / "jobs.json").write_text(json.dumps([j for j in jobs if not Path(j["out"]).exists()],
+                                                   ensure_ascii=False), encoding="utf-8")
         print(f"::group::{label} round {rnd}: seeds {seeds}, {len(pending)} sentence(s)", flush=True)
         # Near misses only once the word-exact seeds are spent.
         for cmd in engine_commands(work, ref, scripts, args, near_miss if rnd == len(rounds) else 0):
@@ -203,6 +234,7 @@ def render_rounds(items: list[dict], work: Path, ref: Path, scripts: Path, args,
             if r["status"] == "fail" and not lacking:
                 lacking = [k for k in text_of if k.split("#")[0] == r["id"]]
             pending.update(lacking)
+        save_state(rnd + 1)
         if not pending:
             break
     if stopped:
@@ -239,8 +271,12 @@ def drive(items: list[dict], work: Path, ref: Path, scripts: Path, args, label: 
             print(f"::notice::{label}: time budget reached before chunk {n} "
                   f"({budget.elapsed() / 60:.0f} min elapsed); {len(remaining)} line(s) left for the next run")
             break
-        results = render_rounds(part, work / f"chunk{n:02d}", ref, scripts, args, label)
+        # Named by its lines, not its position, so a resumed run finds the same folder.
+        cdir = work / ("chunk-" + hashlib.sha256("\n".join(it["id"] for it in part).encode()).hexdigest()[:16])
+        results = render_rounds(part, cdir, ref, scripts, args, label)
         install([r for r in results if r["status"] != "remaining"])
+        if not any(r["status"] == "remaining" for r in results):
+            shutil.rmtree(cdir, ignore_errors=True)
         settled = {r["id"] for r in results if r["status"] != "remaining"}
         remaining = [i for i in remaining if i not in settled]
         write(remaining)

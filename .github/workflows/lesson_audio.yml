@@ -283,6 +283,26 @@ jobs:
         if: steps.asr.outputs.cache-hit != 'true'
         run: python -c "import os; from faster_whisper import WhisperModel; WhisperModel(os.environ['ASR_MODEL'], device='cpu', compute_type='int8', download_root=os.environ['ASR_DOWNLOAD_ROOT'])"
 
+      # Takes a run made before its time budget ran out, so the next run
+      # resumes those lines instead of starting them over (they never
+      # finished on CPU otherwise: no new lesson audio 2026-11-24..12-12).
+      # Lesson audio is private: kept on a private lessons pre-release, never
+      # in this public repo's Actions cache.
+      - name: Restore unfinished takes
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          PERSONA: ${{ matrix.persona }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/lesson_audio"
+          if gh release download audio-work --repo RokctAI/lessons --pattern "work-$PERSONA.tar.gz" \
+               --dir "$RUNNER_TEMP" --clobber 2>/dev/null; then
+            tar -xzf "$RUNNER_TEMP/work-$PERSONA.tar.gz" -C "$RUNNER_TEMP/lesson_audio"
+            rm -f "$RUNNER_TEMP/work-$PERSONA.tar.gz"
+            echo "restored unfinished takes for $PERSONA"
+          else
+            echo "no unfinished takes for $PERSONA"
+          fi
+
       # Checkpoints (lesson_stems.py push) upload the passed stems to the
       # pre-release and commit the lesson records as the job goes; the push
       # after the render is the final one.
@@ -303,6 +323,24 @@ jobs:
             --model-path "$model_path" --work "$RUNNER_TEMP/lesson_audio" \
             --checkpoint-cmd "$(printf '%q ' "${push[@]}")"
           "${push[@]}"
+
+      - name: Save unfinished takes
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          PERSONA: ${{ matrix.persona }}
+        run: |
+          gh release view audio-work --repo RokctAI/lessons >/dev/null 2>&1 ||
+            gh release create audio-work --repo RokctAI/lessons --prerelease --target main \
+              --title "Lesson audio: unfinished takes" --notes "Work state for runs that hit the time budget." ||
+            gh release view audio-work --repo RokctAI/lessons >/dev/null
+          w="$RUNNER_TEMP/lesson_audio"
+          if [ -d "$w" ] && [ -n "$(ls -A "$w")" ]; then
+            tar -czf "$RUNNER_TEMP/work-$PERSONA.tar.gz" -C "$w" .
+            gh release upload audio-work "$RUNNER_TEMP/work-$PERSONA.tar.gz" --repo RokctAI/lessons --clobber
+          else
+            gh release delete-asset audio-work "work-$PERSONA.tar.gz" --repo RokctAI/lessons --yes 2>/dev/null || true
+          fi
 
   animations:
     name: Export Manim scenes
