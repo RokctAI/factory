@@ -14,6 +14,11 @@ on:
   repository_dispatch:
     types: [agent-code-changed]
   workflow_dispatch:
+    inputs:
+      sha:
+        description: "RokctAI/agent commit to check and report a status on (empty = main, no status)"
+        required: false
+        default: ''
   schedule:
     - cron: '0 3 * * 1' # Weekly safety net (Mon 03:00 UTC) against main
 
@@ -21,11 +26,11 @@ on:
 # re-run) cancels the older one. Non-dispatch runs fall back to run_id so they
 # never collide with each other.
 concurrency:
-  group: agent-checks-${{ github.event.client_payload.sha || github.run_id }}
+  group: agent-checks-${{ (github.event.client_payload.sha || inputs.sha) || github.run_id }}
   cancel-in-progress: true
 
 env:
-  AGENT_REF: ${{ github.event.client_payload.sha || 'main' }}
+  AGENT_REF: ${{ (github.event.client_payload.sha || inputs.sha) || 'main' }}
 
 jobs:
   python-checks:
@@ -36,8 +41,9 @@ jobs:
         with:
           repository: RokctAI/agent
           token: ${{ secrets.MONOREPO_PAT }}
-          ref: ${{ github.event.client_payload.sha || 'main' }}
+          ref: ${{ (github.event.client_payload.sha || inputs.sha) || 'main' }}
           path: agent
+          fetch-depth: 50
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -54,15 +60,26 @@ jobs:
       - name: Ruff Lint Gate
         working-directory: agent
         run: |
-          ruff check . \
+          # On a PR commit, lint only the Python files that commit changes against
+          # main: main still carries ~3,600 old findings, which failed every PR and
+          # pointed the CI fixer at files the PR never touched. Main/weekly runs
+          # lint everything.
+          FILES=.
+          if [ "$AGENT_REF" != "main" ]; then
+            git fetch -q --depth=200 origin main
+            BASE=$(git merge-base FETCH_HEAD HEAD 2>/dev/null || echo FETCH_HEAD)
+            FILES=$(git diff --name-only --diff-filter=ACMR "$BASE" HEAD -- '*.py' | grep -vE '^(\.github|node_modules|env|venv|\.venv)/' || true)
+            [ -n "$FILES" ] || { echo "✅ No Python files changed."; exit 0; }
+          fi
+          ruff check $FILES \
             --select=E9,F63,F7,F82,E,W,C90,F \
-            --ignore=E501,W503,W504,F401,F841 \
+            --ignore=E501,F401,F841 \
             --exclude ".github,.git,node_modules,env,venv,.venv,__pycache__" \
-            --output-format=text > ruff_output.txt 2>&1 || true
+            --output-format=concise > ruff_output.txt 2>&1 || true
 
           cat ruff_output.txt
 
-          if grep -q ":" ruff_output.txt; then
+          if grep -qE ':[0-9]+:[0-9]+: |^ruff failed|^error:' ruff_output.txt; then
             echo "❌ Ruff findings detected."
             exit 1
           fi
@@ -120,19 +137,48 @@ jobs:
         with:
           repository: RokctAI/agent
           token: ${{ secrets.MONOREPO_PAT }}
-          ref: ${{ github.event.client_payload.sha || 'main' }}
+          ref: ${{ (github.event.client_payload.sha || inputs.sha) || 'main' }}
           path: agent
+
+      # agent's Dart packages use path deps on sibling SDK repos
+      # (../../../core/..., ../../../productivity/...), so check them out beside it.
+      - name: Checkout RokctAI/core (path deps)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/core
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: core
+          persist-credentials: false
+
+      - name: Checkout RokctAI/productivity (path deps)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/productivity
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: productivity
+          persist-credentials: false
 
       - name: Setup Flutter (cached)
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Same pin as shared-workflows universal-flutter-analyze (freezed 2.x hangs on newer).
+          flutter-version: '3.44.9'
           cache: true
 
       - name: Pub Get
         working-directory: agent/${{ matrix.package }}
         run: |
           flutter pub get
+
+      # *.freezed.dart / *.g.dart are not committed; without them analyze fails on
+      # every PR with "copyWith isn't defined" and similar.
+      - name: Generate code (build_runner)
+        working-directory: agent/${{ matrix.package }}
+        run: |
+          if grep -q build_runner pubspec.yaml; then
+            dart run build_runner build --delete-conflicting-outputs
+          fi
 
       - name: Flutter Analyze
         working-directory: agent/${{ matrix.package }}
@@ -153,7 +199,7 @@ jobs:
         with:
           repository: RokctAI/agent
           token: ${{ secrets.MONOREPO_PAT }}
-          ref: ${{ github.event.client_payload.sha || 'main' }}
+          ref: ${{ (github.event.client_payload.sha || inputs.sha) || 'main' }}
           path: agent
           persist-credentials: false
 
@@ -198,13 +244,13 @@ jobs:
   # hence the client_payload.sha guard.
   status-report:
     needs: [python-checks, flutter-analyze, lms-checks]
-    if: ${{ always() && github.event.client_payload.sha != '' && github.event.client_payload.sha != null }}
+    if: ${{ always() && (github.event.client_payload.sha || inputs.sha) != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Post combined status to RokctAI/agent
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
-          AGENT_SHA: ${{ github.event.client_payload.sha }}
+          AGENT_SHA: ${{ (github.event.client_payload.sha || inputs.sha) }}
           PY_RESULT: ${{ needs.python-checks.result }}
           FLUTTER_RESULT: ${{ needs.flutter-analyze.result }}
           LMS_RESULT: ${{ needs.lms-checks.result }}
