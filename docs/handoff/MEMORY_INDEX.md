@@ -1,0 +1,61 @@
+# Project memory index (copy of Claude project memory /channel_private/MEMORY.md, 2026-12-12)
+
+Linked .md files live in Claude project memory, not in this repo. One file name was shortened here to keep voice donors anonymous (factory is public).
+
+- Ray doesn't code (2026-10-16: "i dont know coding so i cant comment"). Make technical/implementation calls yourself, explain them in plain words by outcome (faster, safer, cost), and ask Ray only about goals, listening verdicts and merges.
+- TOKEN THRIFT (Ray, 2026-11-20: "when you work use more scripts to be easy on tokens"). Threads should do bulk work through scripts rather than step-by-step tool calls. Tell new threads this.
+- KEEP-ALIVE (Ray, 2026-10-24 21:06Z: "You are responsible in poking a working thread to never go to sleep"). Sandbox machines pause when their thread goes idle, which kills renders (lost ~5.5 h on 2026-10-24). The coordinator keeps an hourly send_later chain going: each time it fires, message every working thread (above all "Render lesson audio on sandbox") to check its job and restart it if needed, then schedule the next poke. A fresh coordinator should check list_triggers and start the chain again if it's missing.
+- Demo lesson for competition (Ray, 2026-10-24 21:05Z): a finished, natural-sounding demo lesson with a host plus two tutors, for a competition Ray entered. Thread "Finish demo lesson for competition".
+- GRADE R-3 (Ray, 2026-10-22 23:31Z: "stop grade r-3 im not feeling the voice for kids anyway"; CLARIFIED 2026-11-20: "i didnt stop grade r-3 ... i stopped her not grade"). What was stopped is Kavitha's kids' voice, NOT Grade R-3 itself. The R-3 render was cancelled then (factory #47 takes R-3 jobs out of the queue). Passed R-3 audio stays in lessons. R-3 audio renders again once Ray picks a kids' voice. Kavitha's Grade 9 host lines keep rendering.
+- Lesson render fix (2026-10-22, factory #46, merged): after 6 days only ~2 h of ~115 h lesson speech had passed because one failed sentence binned a whole ~16-sentence paragraph (often the speech checker mishearing maths words). Now single-word misses pass flagged "needs listen"; 572 of 735 failed paragraphs retried. ~160 Kavitha voice-match failures remain a separate problem.
+- Render parallelism (2026-10-24): factory #50 merged, lesson render runs 15 GitHub jobs at once (was 6). Ray asked for extra sandbox rendering via the "Check renders since Oct 5" thread; threads started before 12:17Z 2026-10-24 are on a built-in env that blocks huggingface.co. Ray set project default env aafbfn then, so new threads should reach HF. Sandbox can't upload to pre-releases directly: push audio to a temp lessons branch, then a GitHub job moves it to the stems pre-release.
+- lessons repo releases (2026-10-22): 22 hidden "stems-<subject>-<grade>-<term>" pre-releases hold lesson audio (keep; one per term). A/B pre-release ab-style-38924943629 stays until Ray listens. 4 July-era `lesson-*` tags with no release: Ray OK'd deleting; Claude's access was refused, so Ray deletes them on the tags page.
+- VoiceStudio (2026-10-22): only the regular engine was tested (Aug); ~14 s CPU per 1 s audio; non-commercial licence. OmniVoice GGUF test (all 3 samples were Voice A clones, not designed): Ray, 2026-10-24: "i didnt hear robotic or difference" between Q4_K_M, Q8_0 and full PyTorch.
+- vibevoice-upstream-tts-code-removed.md — Microsoft's deleted VibeVoice TTS code, the working fork, and which checkpoint can clone
+- vibevoice-cpu-performance.md — Measured VibeVoice CPU speed/RAM and listening feedback
+- tts-engine-bakeoff-cpu.md — CPU bake-off verdicts; hub for sibling detail files (tts-bakeoff-cross-session-variance, pocket-tts-cpu-cloning, pocket-tts-reference-length-experiments, tts-cloning-alternatives, tts-speaking-rate-detail)
+- sa-english-voice-corpora.md — SA English corpora, licences, VCTK SA speakers; hub for -retrieval, -vctk-retrieval, -clone-experiments, -project-context files
+- accent-transfer-verdict.md — Accent conversion dead end; kNN-VC works (detail in accent-transfer-experiment-detail)
+- voicestudio-omnivoice-workbench.md — VoiceStudio hub (licence-detail, cpu-performance, implementation-notes)
+- whatsapp-voice-notes-as-clone-reference.md — WhatsApp voice-note quality as clone reference
+- voice-licensing-stance.md — Ray set model-weight licensing aside; standing consent exception
+- (Voice A donor consent file) — Ray-stated consent (2026-09-29) for Voice A (tutor_001) donor; not a written record
+- voice-donor-anonymity.md — Never identify voice donors in repos/commits/PRs/READMEs; use codenames Voice A/B
+- sandbox-is-ephemeral.md — Sandbox VM recycled between sessions; installs don't survive
+- juvopops-freezit-project.md — JuvoPops freezit R&D, G-Vita comparison, bulk sourcing
+- pr-open-ready-not-draft.md / ray-prs-ready-not-draft.md — Ray won't merge drafts; mark ready only when verified
+- GATEKEEPER RULE (Ray, 2026-11-20): The-Rokct-Protocol has a skill called "gatekeeper"; every thread must run it before turning any PR to ready. Tell new code threads this in their instructions.
+- github-actions-billing-block.md — Billing block hits private repos only; public factory CI runs; [skip ci] where no run needed
+- Secrets: use org-level `MONOREPO_PAT` for cross-repo access; never ask Ray for a new token (2026-09-29, 2026-10-16).
+- foundation-phase-accent-rule.md — Grade R-3 voices must be SA-accented, no stock presets
+- Kavitha (assistant_005, Voice B +2 semitones): Grade 9 HOST (host lines only) and Grade R-3 TUTOR (her kids' voice was stopped 2026-10-22, not the grade). Sifiso (tutor_001, Voice A) never teaches R-3. tutor_004 = Voice A -2 semitones (Ray picked candidate C, 2026-10-04). Personas from the same source never share a class/session.
+- ci-branch-prefix-rokct.md — CI branches use rokct/ prefix
+- voice-batch-pr-timing.md — R-3 audio commits to lessons rokct/r3-pack-audio and comes as a PR once the render stops writing (merging mid-render broke runs). Lesson audio (~19 GB) skips git, goes to stems pre-releases.
+- Render queue: one lane per branch; same-branch batches take turns (factory #34 skips batches already rendering).
+- maths-verifier-truth-not-method.md — Maths verifier checks each step's truth, never the method
+- Voice refs live in RokctAI/lessons `voices/refs/` (moved from agent 2026-10-17); never re-cut from source. Approved Voice A settings: VibeVoice-1.5B rev c00898d2, cfg 1.3, 10 steps.
+- Voice conventions (Ray, 2026-10-04): every clip starts with lead-in silence; no one-word greetings; public Reel voice lines rendered at build time, never committed to public factory. Lessons checked as whole lessons.
+- Lesson rendering (factory #28, every 3 h): each speaker renders once their voice is approved; stems to lessons pre-releases with failed list; Ray flags bad-sounding passes -> redo.json. 811 parts, ~115 h speech. Manim exports committed.
+- Expression flatness: A/B on Kavitha lines (pre-release ab-style-38924943629); Ray heard hiss in B; hiss QC check added (factory #35). Full verdict still pending.
+- Factory split DONE 2026-10-16: RokctAI/factory = public engine (workflows+code, no content); RokctAI/lessons = private content (school/ Grade R-12) with old history; other content in private books, bible, film, social, startupos. Phase 2 done 2026-10-17: all voice audio/refs moved agent -> lessons; renders read/write lessons. Gaps: no PR checks in content repos; Jules PR workflows don't see content-repo PRs; engine logs print some lesson text. Ray's handover notes: RokctAI/productivity/SESSION_HANDOFF.md.
+- App audio plan (approved, backend download unbuilt): bake only tutor_001-003 samples + images; rest downloaded via backend from lessons.
+- check-history-before-denying-authorship.md — Check past PRs before denying authorship
+- voice-agreement-flag.md — Per-voice "agreement in place" flag gates public ads/reels
+- design-sdk-startupos-boundary.md — designer vs rokct-media boundary
+- lesson-broadcast-window.md — Lessons run 17:00-21:00
+- lesson-reel-picking-undecided.md — Reel picking undecided; build no picker
+- Cross-project messaging: claude-code-remote send_message with target session id (from commit `Claude-Session:` trailers). Supacharge coordinator = session_01BneRifNcNix3LHJHSmshwd.
+- cpu-image-gen-bakeoff.md — CPU image-gen for socials, parked
+- tutor-002-no-voice-yet.md — tutor_002 has no voice source yet
+- render-voices-caps-only.md — lessons_enabled skip reads only CAPS syllabi
+- No Fable for threads (Ray, 2026-10-09): start thread sessions with model claude-opus-5-5 explicitly.
+- fable-thread-relay-arrangement.md — never redirect Ray between threads
+- persona-curriculum-design.md — Approved, not built (2026-10-24: Ray said "ok do it"; the thread may be building it, or the message may have meant the Kavitha countdown re-render)
+- phase2-voice-move.md — Phase 2 detail
+- afrikaans-voices-c-to-f.md — Voice C-F from WhatsApp notes (2026-10-27): cleaning, rendering, files; D and E are one person
+- talking-tutor-avatars.md — Talking/blinking tutors: LivePortrait CPU frames from existing portraits, test clips in talking-tutors/
+- Talking tutors scope (Ray, 2026-11-20): NO video; pictures + timing file played by app (face packs download from lessons, never baked into app). Look = LivePortrait + MuseTalk lips (sharpened mouth). Tutors on screen only for intros, sign-offs (and sample lesson), NOT whole lessons; hosts on screen whenever they talk. Break stays as-is (question on screen, no faces) for now. Lesson flow: greet full screen -> face disappears -> "<name> is sharing the screen" -> board with small round profiles. ALL speaker profiles in lessons are circles (still or talking); a still profile keeps the "talking" icon. Head movement deferred ("compromises are made"). One shared mouth-picture set per tutor reused by every line (timing file per line picks pictures); eyes/mouth composited on base and moved as one. Separate packs per style: Kavitha gets an exaggerated "clear" mouth pack for R-3 and a normal pack for Grade 9 host. A learner may have ~12 tutors; packs download lazily on first use.
+- microdrama-tv-ads-video-models.md — Microdramas/TV ads goal; Seedance 2.0 API-only (~$0.30/s); LTX-Video 2B runs on CPU (~5.5 min per 4 s shot)
+- one-audio-engine-plan.md — One audio engine (rokct-media) inventory + 7-step move plan (2026-11-20)
+- REPORT PR RULE (Ray, 2026-11-20 14:15Z): each session opens ONE draft report-only PR (never ready), task first in description, lists every PR with state; keep .rokct/memory.md, decision_log.md, project_map.md, active_session.txt current; session report in .rokct/sessions/ (never delete; Session Retention prunes). Code goes in separate PRs. Factory had no decision_log.md before 2026-11-20 (created in factory #69).
+- DUET HANDOFF (Ray, 2026-12-12): project is moving to Duet (threads become "tasks"). Full per-thread handoff is in docs/handoff/HANDOFF.md on factory branch rokct/duet-handoff. Each Duet task must re-ask Ray the same open ask the thread last made and own that thread's PRs. Open asks: Test video models on CI (panel 6 split / model for object shots), TTS bake-off (Polly Ayanda, keep/pull factory #164, HF token revoke, docs fix), G-Vita (monthly volume).
