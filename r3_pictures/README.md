@@ -93,6 +93,9 @@ Python 3.9+, standard library only. A full run takes about 15 s.
   clocks, counters, patterns, data, positions. `m02.py` adds the objects
   they needed (fruit, tools, scales, signs, vehicles); `m03.py` and
   `m04.py` draw the scenes one by one.
+- `m05.py` reads the language packs (English Home Language first, then FAL and
+  Life Skills): sentence strips, word, letter and name cards, books, covers,
+  pages, signs, posters, speech bubbles, captions, and children doing things.
 - `draw/g_*.py`, `n0*.py`, `t0*.py` — the Grades 1–3 drawings, in build
   order (`build.MODULES`). `g_*` are rule-driven (numerals, clock times,
   sums, word cards made from the slug), `n0*` new base objects, `t0*`
