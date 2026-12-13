@@ -33,7 +33,7 @@ DRAW = os.path.join(HERE, 'draw')
 BASE = 'people props roles animals objects nature scenes_a scenes_b spatial maths misc extra tutor_scenes'.split()
 # The Grades 1-3 modules, in build order (later ones reuse earlier ones).
 MODULES = ('g_emoji g_letters g_numbers g_shapes g_maths g_text n01 t01 n02 t02 n03 t03 n278 n04 t04 '
-           'n05 t05 n06 t06 n07 t07 t08 t09').split()
+           'n05 t05 n06 t06 n07 t07 t08 t09 m10a m10b m10c m10d m10e m10f').split()
 MAX_BYTES = 6000
 
 

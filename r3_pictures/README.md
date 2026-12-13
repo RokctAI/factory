@@ -62,6 +62,10 @@ Python 3.9+, standard library only. A full run takes about 15 s.
   order (`build.MODULES`). `g_*` are rule-driven (numerals, clock times,
   sums, word cards made from the slug), `n0*` new base objects, `t0*`
   scenes; `t09.py` is the tutor-thing map.
+- `draw/m10a.py` … `m10f.py` — the pictures for the December 2026 maths
+  packs: tutor things (`m10a`, adds to the `t09` map), number cards and
+  lines (`m10b`), counting and charts (`m10c`), shapes, fractions and
+  measuring (`m10d`), people, objects and scenes (`m10e`, `m10f`).
 - `draw/samples/` — the 11 original hand-drawn SVGs other pictures reuse.
 
 ## Shared style
