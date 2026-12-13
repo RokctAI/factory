@@ -52,7 +52,7 @@ PAPER = ['#FFF6D8', '#EAF6FF', '#EEFBEA', '#FFF0F5']
 POSE = [('run', dict(legs='run', arms='out')), ('race', dict(legs='run', arms='out')), ('jump', dict(legs='jump', arms='up')),
         ('hop', dict(legs='jump', arms='out')), ('skip', dict(legs='jump', arms='out')), ('danc', dict(legs='jump', arms='up')),
         ('sit', dict(legs='sit')), ('sleep', dict(legs='sit', face='sleep')), ('tired', dict(face='sleep')),
-        ('wave', dict(arms='wave')), ('hello', dict(arms='wave')), ('bye', dict(arms='wave')), ('clap', dict(arms='clap')),
+        ('wav', dict(arms='wave')), ('hello', dict(arms='wave')), ('bye', dict(arms='wave')), ('clap', dict(arms='clap')),
         ('cheer', dict(arms='up')), ('stretch', dict(arms='up')), ('reach', dict(arms='reach')), ('point', dict(arms='point')),
         ('kick', dict(legs='kick_r')), ('walk', dict(legs='walk')), ('shout', dict(face='shout', arms='mouth')),
         ('sing', dict(face='open')), ('talk', dict(face='open')), ('tell', dict(face='open')), ('ask', dict(face='open', arms='wave')),
@@ -404,6 +404,12 @@ hand('number_chart_1_to_5', S(100, 150, 90) + tile_row(['1', '2', '3', '4', '5']
 hand('ask_adult_help', S(100, 186, 90) + who_('teacher', 136, 184, .62) + kid('zola', 60, 184, .5, arms='wave', face='open'))
 
 hand('show_and_tell_class', S(100, 186, 90) + holding('zola', 'ball', 60, 184, .56, arms='give', ts=.22) + who_('sipho', 150, 184, .44, arms='clap'))
+
+# the tutor herself doing something, with no pack picture to hold
+for sl in [x for x in TODO if x.startswith('tutor_') and x not in lib.ALL and not resolves(x)]:
+    kw = pose_of(sl.split('_')[1:])
+    if kw and len(sl.split('_')) == 2:
+        art(sl, S(100, 186, 60) + who_('tutor', 100, 184, .8, **kw))
 
 
 # tutor pictures added by these packs hold a picture from their own pack
