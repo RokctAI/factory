@@ -47,7 +47,8 @@ STEM_DIR = "voice"
 # Bumped when the lesson QC gate changes so that lines failed under the old
 # gate get one more try (pending_items). 2: near-miss sentences (2026-10-22).
 # 3: the ASR check folds -ize/-ise, % and run-together compounds (2026-10-23).
-LESSON_QC = 3
+# 4: up to 2 words off from round 2 (2026-12-13).
+LESSON_QC = 4
 MANIFEST = "manifest.json"
 CATEGORY = "lesson"
 TURN_RE = re.compile(r"^\*\*([A-Za-z][\w ]*):\*\*\s*(.*)$")

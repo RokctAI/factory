@@ -217,7 +217,8 @@ def render_rounds(items: list[dict], work: Path, ref: Path, scripts: Path, args,
                                                    ensure_ascii=False), encoding="utf-8")
         print(f"::group::{label} round {rnd}: seeds {seeds}, {len(pending)} sentence(s)", flush=True)
         # Near misses only once the word-exact seeds are spent.
-        for cmd in engine_commands(work, ref, scripts, args, near_miss if rnd == len(rounds) else 0):
+        near_from = getattr(args, "near_miss_from_round", 0) or len(rounds)
+        for cmd in engine_commands(work, ref, scripts, args, near_miss if rnd >= near_from else 0):
             subprocess.run(cmd, check=True)
         print("::endgroup::", flush=True)
         if budget is not None:
