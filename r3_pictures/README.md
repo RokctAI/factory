@@ -14,6 +14,16 @@ time from the private repos and is never committed here:
 | `--slugs` | the picture slugs the R-3 packs use | RokctAI/agent `lms/dart/test/r3_pack_picture_slugs.json` |
 | `--text` | every word, phrase or sentence a picture prints | RokctAI/lessons `school/r3_pictures/r3_picture_text.json` (private); never in this repo |
 
+## Automatic
+
+Nobody runs this by hand. `.github/workflows/r3_pictures_to_agent.yml`
+draws every picture the lessons packs name that the app lacks, copies it
+into RokctAI/agent with `sync_app.py`, and opens or updates the agent PR on
+`rokct/r3-pictures`. content_router dispatches it when lessons' `r3_packs`
+or picture words change. It goes red, listing each `no drawing: <slug>`,
+when a pack names a picture nothing in `draw/` can draw: add one (one-off
+scenes go in `m03.py`/`m04.py`) and it runs again.
+
 ## Run
 
 ```sh
@@ -41,6 +51,25 @@ python3 r3_pictures/build.py \
 - `--only a,b`: write only slugs starting with these prefixes (all are
   still drawn, since scenes reuse one another).
 - `--modules`, `--no-fix`: build a subset of modules; skip the fit pass.
+- `--packs`: the folder holding the `r3_packs` (lessons
+  `school/curriculum/CAPS`). A tutor picture with no drawing of its own then
+  holds a picture from its pack (`tutor_thing` in the manifest).
+
+A picture drawn by reading its own slug (`m01.py`) that fails the fit or
+size check is not written; the manifest lists it under
+`needs_hand_drawing`.
+
+Then put the new pictures into the app:
+
+```sh
+python3 r3_pictures/sync_app.py --packs ../lessons/school/curriculum/CAPS \
+  --build /tmp/r3_pictures_out --manifest /tmp/r3_pictures.json --agent ../agent
+```
+
+It copies the SVGs a pack needs, rewrites `kR3Drawn` from the folder, adds
+the aliases and tutor pictures the packs need, rewrites
+`test/r3_pack_picture_slugs.json`, and exits 1 listing any pack slug that
+still has no drawing. `--check` changes nothing.
 
 Python 3.9+, standard library only. A full run takes about 15 s.
 
@@ -58,6 +87,12 @@ Python 3.9+, standard library only. A full run takes about 15 s.
   charts, figures in poses, speech bubbles.
 - `draw/animals.py` … `tutor_scenes.py` — the Grade R drawings (already in
   the app); loaded first so later scenes reuse them, never written.
+- `draw/m01.py` — the maths packs (lessons #291-#294): reads a slug
+  ("number_line_52_back_20", "plate_apples_3", "cup_on_plate") and draws it
+  from the kit: number cards, number lines, place value, fractions, money,
+  clocks, counters, patterns, data, positions. `m02.py` adds the objects
+  they needed (fruit, tools, scales, signs, vehicles); `m03.py` and
+  `m04.py` draw the scenes one by one.
 - `draw/g_*.py`, `n0*.py`, `t0*.py` — the Grades 1–3 drawings, in build
   order (`build.MODULES`). `g_*` are rule-driven (numerals, clock times,
   sums, word cards made from the slug), `n0*` new base objects, `t0*`

@@ -1,0 +1,124 @@
+name: R-3 Pictures - Draw Into Agent
+# Every picture a Grades R-3 activity pack (RokctAI/lessons) names must be a
+# drawing in the app (RokctAI/agent lms/dart). This draws the ones the app
+# lacks with r3_pictures/build.py, copies them in with
+# r3_pictures/sync_app.py, and opens (or updates) an agent PR on
+# rokct/r3-pictures. Nobody runs the drawing script by hand any more.
+#
+# The run goes red when a pack names a picture nothing in r3_pictures/draw
+# can draw: the log lists each slug ("no drawing: ..."). Add a drawing for
+# it in draw/ (m03.py/m04.py hold the one-off scenes) and run this again.
+#
+# content_router.yml dispatches it when lessons' packs or picture words
+# change; it also runs on changes to the drawing code and weekly.
+on:
+  schedule:
+    - cron: '41 4 * * 1'   # Mondays 04:41 UTC: the fallback
+  push:
+    branches: [main]
+    paths:
+      - 'r3_pictures/**'
+      - '.github/workflows/r3_pictures_to_agent.yml'
+  pull_request:
+    paths:
+      - 'r3_pictures/**'
+      - '.github/workflows/r3_pictures_to_agent.yml'
+  workflow_dispatch:
+    inputs:
+      router_before:
+        description: 'Set by content_router: start of the pushed range. Leave empty when running by hand.'
+        required: false
+        default: ''
+
+concurrency:
+  group: r3-pictures-to-agent-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+env:
+  AGENT_BRANCH: rokct/r3-pictures
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: factory
+
+      - name: Check out lessons (private)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/lessons
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: lessons
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            school/curriculum/CAPS
+            school/r3_pictures
+
+      - name: Check out agent main (private)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/agent
+          token: ${{ secrets.MONOREPO_PAT }}
+          ref: main
+          path: .agent
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            lms/dart/templates/assets/r3_pictures
+            lms/dart/lib/src/common/presentation/pages/r3/widgets
+            lms/dart/test
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Draw what the packs name and the app lacks
+        run: |
+          python3 factory/r3_pictures/build.py \
+            --slugs <(python3 -c "import json,sys; sys.path.insert(0,'factory/r3_pictures'); import sync_app; print(json.dumps(sync_app.pack_slugs('lessons/school/curriculum/CAPS')))") \
+            --packs lessons/school/curriculum/CAPS \
+            --text lessons/school/r3_pictures/r3_picture_text.json \
+            --existing .agent/lms/dart/templates/assets/r3_pictures \
+            --out "$RUNNER_TEMP/r3_out" --manifest "$RUNNER_TEMP/r3.json" --check
+
+      - name: Copy them into agent (fails when a pack slug has no drawing)
+        run: |
+          python3 factory/r3_pictures/sync_app.py --packs lessons/school/curriculum/CAPS \
+            --build "$RUNNER_TEMP/r3_out" --manifest "$RUNNER_TEMP/r3.json" --agent .agent
+
+      - name: Push the pictures and open the agent PR
+        if: github.event_name != 'pull_request'
+        env:
+          AGENT_PAT: ${{ secrets.MONOREPO_PAT }}
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +x
+          cd .agent
+          if [ -z "$(git status --porcelain -- lms/dart)" ]; then
+            echo "agent already has a drawing for every pack picture"
+            exit 0
+          fi
+          b64="$(printf 'x-access-token:%s' "$AGENT_PAT" | base64 -w0)"
+          echo "::add-mask::$b64"
+          agit() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $b64" "$@"; }
+          agit config user.name "github-actions[bot]"
+          agit config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          agit checkout --quiet -B "$AGENT_BRANCH"
+          agit add -A -- lms/dart
+          n=$(git diff --cached --name-only --diff-filter=A -- lms/dart/templates/assets/r3_pictures | wc -l)
+          agit commit --quiet -m "R-3 pictures: draw the $n pictures the packs name and the app lacks" \
+            -m "Drawn and copied by factory's r3_pictures_to_agent.yml ($RUN_URL)."
+          # A bot-only branch rebuilt from agent main on every run.
+          agit push --quiet --force origin "HEAD:refs/heads/$AGENT_BRANCH"
+          if [ -z "$(gh api "repos/RokctAI/agent/pulls?head=RokctAI:$AGENT_BRANCH&state=open" --jq '.[].number')" ]; then
+            gh api repos/RokctAI/agent/pulls -f head="$AGENT_BRANCH" -f base=main \
+              -f title="R-3 pictures: draw what the packs name" \
+              -f body="Every picture slug the Grades R-3 packs in lessons name now has a drawing (new SVGs, kR3Drawn, aliases, tutor pictures, r3_pack_picture_slugs.json). Drawn by factory r3_pictures. Run: $RUN_URL" >/dev/null
+          else
+            echo "updated the open agent PR on $AGENT_BRANCH"
+          fi
