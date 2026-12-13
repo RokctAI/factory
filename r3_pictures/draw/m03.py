@@ -15,7 +15,9 @@ USED = content.SLUGS
 
 
 def a(slug, *parts):
-    if slug in USED:
+    # a drawing made earlier by hand (m10*, the base sets) wins; only a
+    # read-from-slug drawing (m01) is replaced
+    if slug in USED and (slug not in lib.ALL or slug in lib.READ):
         art(slug, *parts)
         lib.READ.discard(slug)
 
