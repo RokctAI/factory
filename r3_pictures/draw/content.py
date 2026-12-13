@@ -16,6 +16,7 @@ A picture that asks for a key the text file does not have is not written;
 build.py lists it under "needs text".
 """
 import json
+import os
 import re
 
 SLUGS = set()
@@ -38,7 +39,35 @@ def load_slugs(path):
     return set(d)
 
 
-def load(slugs_path=None, text_path=None):
+TUTOR_CTX = {}   # tutor slug -> the pictures of the pack it is in (show first)
+
+
+def load_packs(root):
+    """Each pack's beat-the-tutor picture and the pictures around it."""
+    for dp, _, fs in os.walk(root):
+        for fn in fs:
+            if not fn.endswith('.json'):
+                continue
+            try:
+                with open(os.path.join(dp, fn), encoding='utf-8') as f:
+                    pk = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(pk, dict) or not isinstance(pk.get('beat_the_tutor'), dict):
+                continue
+            t = pk['beat_the_tutor'].get('image')
+            if not isinstance(t, str):
+                continue
+            show = pk.get('show') if isinstance(pk.get('show'), dict) else {}
+            ctx = [show.get('image')] + list(pk.get('images') or [])
+            TUTOR_CTX.setdefault(t, [])
+            TUTOR_CTX[t] += [c for c in ctx if isinstance(c, str) and not c.startswith('tutor') and c not in TUTOR_CTX[t]]
+
+
+def load(slugs_path=None, text_path=None, packs=None):
+    TUTOR_CTX.clear()
+    if packs:
+        load_packs(packs)
     SLUGS.clear()
     TEXT.clear()
     MISSING.clear()

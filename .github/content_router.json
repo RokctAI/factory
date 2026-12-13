@@ -201,6 +201,16 @@
         "branches": [
           "main"
         ]
+      },
+      {
+        "workflow": "r3_pictures_to_agent.yml",
+        "paths": [
+          "school/curriculum/CAPS/**/r3_packs/**",
+          "school/r3_pictures/**"
+        ],
+        "branches": [
+          "main"
+        ]
       }
     ],
     "RokctAI/books": [

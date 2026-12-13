@@ -33,7 +33,7 @@ DRAW = os.path.join(HERE, 'draw')
 BASE = 'people props roles animals objects nature scenes_a scenes_b spatial maths misc extra tutor_scenes'.split()
 # The Grades 1-3 modules, in build order (later ones reuse earlier ones).
 MODULES = ('g_emoji g_letters g_numbers g_shapes g_maths g_text n01 t01 n02 t02 n03 t03 n278 n04 t04 '
-           'n05 t05 n06 t06 n07 t07 t08 t09').split()
+           'n05 t05 n06 t06 n07 t07 t08 t09 m02 m01 m03 m04').split()
 MAX_BYTES = 6000
 
 
@@ -46,7 +46,7 @@ def existing_slugs(path):
         return {ln.strip()[:-4] if ln.strip().endswith('.svg') else ln.strip() for ln in f if ln.strip()}
 
 
-def build(slugs=None, text=None, out=None, existing=None, modules=None, only=None, fix=True, check=False, log=print, trace=None):
+def build(slugs=None, text=None, out=None, packs=None, existing=None, modules=None, only=None, fix=True, check=False, log=print, trace=None):
     """Draw; returns a report dict. Imports the drawing modules fresh.
     trace(s) is called with every string the pictures print (for tests)."""
     for m in list(sys.modules):
@@ -55,7 +55,7 @@ def build(slugs=None, text=None, out=None, existing=None, modules=None, only=Non
     if DRAW not in sys.path:
         sys.path.insert(0, DRAW)
     import content
-    content.load(slugs, text)
+    content.load(slugs, text, packs)
     import lib
     import fitfix
     if trace:
@@ -76,7 +76,7 @@ def build(slugs=None, text=None, out=None, existing=None, modules=None, only=Non
     new = {k: v for k, v in lib.ALL.items() if k not in before}
     ren = {}
     for slug in list(new):
-        nm = re.sub('[^a-z0-9]+', '_', slug).strip('_')
+        nm = re.sub('[^a-z0-9]+', '_', slug.lower()).strip('_')
         if nm != slug:
             ren[slug] = nm
             if nm not in new:
@@ -86,7 +86,8 @@ def build(slugs=None, text=None, out=None, existing=None, modules=None, only=Non
     for a, b in ren.items():
         if a in skipped:
             skipped[b] = skipped[a]
-    problems, seen, written = [], {}, []
+    problems, seen, written, hand = [], {}, [], []
+    READ = {re.sub('[^a-z0-9]+', '_', x.lower()).strip('_') for x in getattr(lib, 'READ', ())}
     if out:
         os.makedirs(out, exist_ok=True)
     for slug, body in sorted(new.items()):
@@ -101,6 +102,17 @@ def build(slugs=None, text=None, out=None, existing=None, modules=None, only=Non
         s = lib.svg(body) + '\n'
         if fix:
             s, _ = fitfix.fix(s)
+        if slug in READ:
+            # drawn by reading its own slug (m01): one that fails a check
+            # is left for a hand drawing, never written broken
+            bad = len(s) > MAX_BYTES or (check and (fitfix.check(s) or fitfix.overlaps(s)))
+            try:
+                xml.dom.minidom.parseString(s)
+            except Exception:  # noqa: BLE001
+                bad = True
+            if bad:
+                hand.append(slug)
+                continue
         if out and (only is None or any(slug.startswith(o) for o in only)):
             with open(os.path.join(out, slug + '.svg'), 'w', encoding='utf-8') as f:
                 f.write(s)
@@ -127,8 +139,8 @@ def build(slugs=None, text=None, out=None, existing=None, modules=None, only=Non
     tutor = getattr(sys.modules.get('t09'), 'T', {})
     rep = {'drawn': written, 'alias': dict(lib.ALIAS), 'tutor_thing': tutor,
            'needs_text': skipped, 'absent_tables': sorted(content.ABSENT),
-           'missing_pictures': dict(kit.MISSING), 'problems': problems}
-    log(f'{len(written)} new drawings, {len(lib.ALIAS)} aliases, {len(skipped)} need text')
+           'missing_pictures': dict(kit.MISSING), 'problems': problems, 'needs_hand_drawing': sorted(hand)}
+    log(f'{len(written)} new drawings, {len(lib.ALIAS)} aliases, {len(skipped)} need text, {len(hand)} need a hand drawing')
     for p in problems:
         log(*p)
     return rep
@@ -137,6 +149,7 @@ def build(slugs=None, text=None, out=None, existing=None, modules=None, only=Non
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--slugs', required=True, help='pack picture slugs JSON (private)')
+    ap.add_argument('--packs', help='folder of R-3 activity packs (private): a tutor picture with no drawing of its own holds a picture from its pack')
     ap.add_argument('--text', help='picture words JSON (private); without it, pictures with words are skipped')
     ap.add_argument('--out', required=True, help='folder for the SVG files')
     ap.add_argument('--existing', help='folder or slug list of pictures already drawn (not written again)')
@@ -146,7 +159,7 @@ def main(argv=None):
     ap.add_argument('--no-fix', action='store_true', help='skip the fit pass (draw/fitfix.py)')
     ap.add_argument('--check', action='store_true', help='run the fit and overlap checks on every SVG; fail on any')
     a = ap.parse_args(argv)
-    rep = build(a.slugs, a.text, a.out, a.existing, a.modules.split(',') if a.modules else None,
+    rep = build(a.slugs, a.text, a.out, a.packs, a.existing, a.modules.split(',') if a.modules else None,
                 set(a.only.split(',')) if a.only else None, not a.no_fix, a.check)
     if a.manifest:
         with open(a.manifest, 'w', encoding='utf-8') as f:
