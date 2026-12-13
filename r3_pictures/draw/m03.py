@@ -159,3 +159,6 @@ a('tutor_counts_530', tutor_with(card_of('530')))
 a('tutor_reads_106', tutor_with(card_of('106')))
 a('tutor_one_more_t4', tutor_with(card_of('4 + 1')))
 a('tutor_more_cups_wrong', tutor_with(S(100, 180, 80) + thing('cup', 60, 100, .3) + thing('cup', 140, 100, .3)))
+for n, k in (('four', 4), ('five', 5), ('three', 3), ('six', 6)):
+    # a family of n people, never n family pictures
+    a(f'family_{n}', S(100, 186, 92), *[who_(['man', 'woman', 'jabu', 'zola', 'neo', 'thandi'][i], 100 + (i - (k - 1) / 2) * 172 / k, 184, .6 if i < 2 else .42, face='smile') for i in range(k)]) if k < 5 else a(f'family_{n}', S(100, 186, 92), *[C(100 + (i - (k - 1) / 2) * 34, 90 if i < 2 else 110, 14 if i < 2 else 11, [SKIN1, SKIN2][i % 2], 4) + P(f'M{100 + (i - (k - 1) / 2) * 34 - 14} 180 L{100 + (i - (k - 1) / 2) * 34} {108 if i < 2 else 124} L{100 + (i - (k - 1) / 2) * 34 + 14} 180 Z', TILES[i], 4) for i in range(k)])

@@ -29,6 +29,8 @@ import sys
 ART = 'lms/dart/lib/src/common/presentation/pages/r3/widgets/r3_picture_art.dart'
 SVGS = 'lms/dart/templates/assets/r3_pictures'
 SLUGS = 'lms/dart/test/r3_pack_picture_slugs.json'
+# kR3CountUnit in r3_picture.dart: groups counted one person at a time
+COUNT_UNIT = {'family', 'families', 'people', 'children', 'kids', 'friends'}
 NUMW = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 
 
@@ -146,7 +148,10 @@ class App:
                     return d
             return None
         if len(p) >= 2 and p[-1] in NUMW:
-            return self.drawn_for('_'.join(p[:-1]))
+            base = '_'.join(p[:-1])
+            if base in COUNT_UNIT:
+                return None  # counted in single people (emoji), never a drawing
+            return self.drawn_for(base)
         return None
 
 
@@ -196,6 +201,10 @@ def main():
     for k, v in list(add_alias.items()):
         if v not in have | built:
             del add_alias[k]
+    # a tutor slug with a drawing of its own is not a tutor-holds picture
+    for k in list(add_tutor):
+        if k in have | add_svg:
+            del add_tutor[k]
     final = App(have | add_svg, {**alias, **add_alias}, {**tutor, **add_tutor})
     left = sorted(s for s in need if not final.drawing(s))
     print(f'{len(need)} pack pictures; {len(add_svg)} new drawings, {len(add_alias)} new aliases, '

@@ -808,7 +808,7 @@ def resolves(sl):
     if drawn(s):
         return True
     q = s.split('_')
-    if len(q) >= 2 and q[-1] in U and drawn('_'.join(q[:-1])):
+    if len(q) >= 2 and q[-1] in U and '_'.join(q[:-1]) not in ('family', 'families', 'people', 'children', 'kids', 'friends') and drawn('_'.join(q[:-1])):
         return True
     if q[0] == 'tutor':
         import t09
