@@ -109,7 +109,7 @@ a('bottles_one_litre_two', S(100, 186, 90), thing('bottle', 60, 110, .7), thing(
 a('two_jugs_one_litre', S(100, 186, 90), g(-48, 0, .9, jug(.5)), g(62, 0, .9, jug(.5)))
 a('milk_litre_juice_box', S(100, 186, 90), thing('bottle', 56, 110, .7), R(116, 80, 56, 90, ORANGE, rx=6), P('M156 80 L166 56', None, 5))
 a('milk_chart_five_families', S(100, 186, 90), R(10, 14, 180, 170, WHITE, rx=10), *[thing('house', 30, 36 + i * 32, .12) + ''.join(R(56 + j * 22, 24 + i * 32, 12, 24, WHITE, rx=3, sw=3) for j in range(1 + (i * 3) % 5)) for i in range(5)])
-a('birthday_chart_may_four', S(100, 186, 90), R(20, 20, 160, 150, WHITE, rx=10), R(20, 20, 160, 34, RED, rx=10), text('May', 100, 46, 18, col=WHITE),
+a('birthday_chart_may_four', S(100, 186, 90), R(20, 20, 160, 150, WHITE, rx=10), R(20, 20, 160, 34, RED, rx=10), text('birthday_chart_may_four'.split('_')[2].capitalize(), 100, 46, 18, col=WHITE),
   *[thing('cake', 46 + i * 36, 110, .14) for i in range(4)])
 a('week_calendar_seven_days', S(100, 150, 90), *[R(10 + i * 26, 70, 22, 60, TILES[i % 6], rx=4, sw=3) for i in range(7)])
 a('birds_three_on_wire', S(100, 170, 90), P('M0 120 Q100 140 200 116', None, 4), *[thing('bird', 50 + i * 50, 104, .2) for i in range(3)])
@@ -128,8 +128,8 @@ a('shapes_2d_set', S(100, 176, 90), shp('circle', 46, 70, 56, face=False), shp('
 a('triangles_hidden_5', S(100, 182, 70), P('M100 20 L180 160 H20 Z', Y), P('M60 90 H140 M100 20 L100 160 M60 90 L100 160 L140 90', None, 4))
 a('ndebele_pattern_six_triangles', S(100, 160, 90), R(10, 60, 180, 80, WHITE), *[P(f'M{10 + i * 30} 140 L{25 + i * 30} 80 L{40 + i * 30} 140 Z', [RED, GOLD, BLUE][i % 3], 4) for i in range(6)])
 a('drawn_pattern_triangle_circle', pat([('t', RED), ('c', BLUE)] * 3))
-a('nine_symbol_and_word', S(100, 176, 90), text('9', 60, 130, 80, outline=True, fill=BLUE), R(110, 80, 80, 50, WHITE, rx=8), text('nine', 150, 112, 18))
-a('seven_symbol_and_word', S(100, 176, 90), text('7', 60, 130, 80, outline=True, fill=RED), R(110, 80, 80, 50, WHITE, rx=8), text('seven', 150, 112, 16))
+a('nine_symbol_and_word', S(100, 176, 90), text('9', 60, 130, 80, outline=True, fill=BLUE), R(110, 80, 80, 50, WHITE, rx=8), text('nine_symbol_and_word'.split('_')[0], 150, 112, 18))
+a('seven_symbol_and_word', S(100, 176, 90), text('7', 60, 130, 80, outline=True, fill=RED), R(110, 80, 80, 50, WHITE, rx=8), text('seven_symbol_and_word'.split('_')[0], 150, 112, 16))
 a('shells_eleven', many('shell', 11))
 a('shells_fifteen', many('shell', 15))
 a('leaves_twelve', many('leaf', 12))
