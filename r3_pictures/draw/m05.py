@@ -12,6 +12,7 @@
 # hand drawing and m01 reading wins over these.
 from sk import *
 from mkit import *
+from lib import dot
 from t04 import sent
 from kit import h, bubble_say, thing
 from font import boxed, fit, width, text
@@ -236,50 +237,85 @@ def held_of(p):
     return None
 
 
+OUT = ('garden', 'park', 'beach', 'farm', 'field', 'soccer', 'rain', 'sun', 'road', 'river', 'tree', 'outside', 'play',
+       'kite', 'walk', 'run', 'race', 'bike', 'swim', 'sea', 'hill', 'yard', 'goat', 'cow', 'hen', 'dog', 'trip', 'zoo',
+       'plant', 'flower', 'bus', 'taxi', 'shop', 'market', 'sport', 'ball', 'jump', 'hop', 'skip', 'fly', 'bird')
+SCHOOL = ('class', 'teacher', 'school', 'board', 'read', 'writ', 'desk', 'news', 'book', 'letter', 'word', 'pencil',
+          'draw', 'story', 'listen', 'ask', 'answer', 'learn', 'mat', 'circle', 'sit', 'hand', 'page', 'spell', 'sound')
+HOME = ('home', 'kitchen', 'cook', 'bed', 'sleep', 'eat', 'lunch', 'supper', 'breakfast', 'bath', 'wash', 'tv', 'sofa',
+        'mum', 'mom', 'gogo', 'dad', 'baby', 'cake', 'birthday', 'bread', 'tea', 'dinner', 'tired', 'wake')
+
+
+def setting(p):
+    """A rounded panel behind the people: outside, a classroom or home."""
+    def any_(keys):
+        return any(t.startswith(k) for t in p for k in keys)
+    if any_(('night', 'dark', 'moon', 'star')):
+        return R(8, 8, 184, 184, NIGHT, rx=16) + R(8, 140, 184, 52, '#2E5A3A', rx=0, sw=0) + C(156, 40, 13, '#F2C94C', 3) + dot(46, 34, 3, WHITE) + dot(96, 26, 3, WHITE)
+    if any_(OUT):
+        o = R(8, 8, 184, 184, '#CFE9FF', rx=16) + R(8, 140, 184, 52, '#9ED37B', sw=0)
+        if any_(('rain', 'wet', 'puddle')):
+            o += E(150, 38, 26, 13, '#B8C2D0', 3) + ''.join(P(f'M{x} 58 l-4 10', None, 3, f'stroke="{BLUE}"') for x in (132, 148, 164))
+        else:
+            o += C(160, 38, 14, GOLD, 3)
+        o += E(46, 36, 20, 8, WHITE, 3)
+        return o
+    if any_(SCHOOL):
+        return (R(8, 8, 184, 184, '#FFF1D6', rx=16) + R(8, 144, 184, 48, '#E8C99A', sw=0) + R(30, 26, 140, 62, '#2F5D50', rx=6, sw=5)
+                + P('M44 48 H96 M44 64 H130', None, 3, 'stroke="#FFFFFF" opacity=".7"'))
+    if any_(HOME):
+        return (R(8, 8, 184, 184, '#FDE7D3', rx=16) + R(8, 144, 184, 48, '#D9A877', sw=0) + R(126, 26, 48, 44, '#CFE9FF', rx=4, sw=5)
+                + P('M150 26 V70 M126 48 H174', None, 4))
+    return R(8, 8, 184, 184, '#F4F7FB', rx=16) + R(8, 150, 184, 42, '#E3E8EF', sw=0)
+
+
+def char_of(name, kind):
+    if kind == 'grown':
+        return name
+    if name in ('boy', 'girl') or name in KIDS:
+        return name
+    from m01 import NAMES as N
+    return N.get(name, ['boy', 'girl', 'sipho', 'zola', 'neo', 'thandi', 'lebo', 'jabu'][h(name) % 8])
+
+
 def person_scene(p):
-    """<who>_<doing>[_<thing>]: the person (or two children) doing it,
-    holding or beside the thing named."""
+    """<who>_<doing>[_<thing>]: the people doing it in their place (outside,
+    the classroom, home), holding or beside the thing named. Two names
+    ("ayanda_and_thabo_...") put both children in."""
     who = person_of(p[0])
     if not who:
         return None
     kind, name = who
     rest = p[1:]
+    second = None
+    if rest[:1] == ['and'] and rest[1:2] and person_of(rest[1]):
+        second = person_of(rest[1])
+        rest = rest[2:]
     kw = pose_of(rest)
     held = held_of(rest)
     verbs = {t for t in rest if any(t.startswith(k) for k, _ in POSE)}
     other = [t for t in things_in([t for t in rest if t not in verbs]) if t != held]
     big = other[0] if other else None
-    o = ''
+    cast = []
     if kind == 'group':
-        o += S(100, 186, 90)
-        if big:
-            o += thing(big, 150, 96, .42)
-        xs = (40, 92) if big else (64, 136)
-        for i, x in enumerate(xs):
-            c = ['zola', 'sipho', 'thandi'][i]
-            k2 = dict(kw)
-            if held and i == 0:
-                o += holding(c, held, x, 184, .5, arms='hold', ts=.24, **{k: v for k, v in k2.items() if k != 'arms'})
-            else:
-                o += who_(c, x, 184, .5, **k2)
-        return o
-    char = name if kind == 'grown' else None
-    x = 54 if big else 100
-    s = .7 if kind == 'kid' else .62
-    o += S(100, 186, 80)
-    if big:
-        o += thing(big, 150, 112, .44)
-    if kind == 'kid':
-        from m01 import NAMES as N
-        char = N.get(name, ['boy', 'girl', 'sipho', 'zola', 'neo', 'thandi', 'lebo', 'jabu'][h(name) % 8]) if name not in ('boy', 'girl') else name
-        if name in KIDS:
-            char = name
-    if held:
-        kw2 = {k: v for k, v in kw.items() if k != 'arms'}
-        o += holding(char, held, x, 184, s, arms='hold', ts=.26, **kw2)
+        cast = [('zola', 'kid'), ('sipho', 'kid')] + ([] if big else [('thandi', 'kid')])
     else:
-        o += who_(char, x, 184, s, **kw)
-    return o
+        cast = [(char_of(name, kind), kind)]
+        if second:
+            cast.append((char_of(second[1], second[0]), second[0]))
+    o = setting(p) + E(100, 180, 80, 6, INK, 0, 'opacity=".12"')
+    if big:
+        o += thing(big, 148, 124, .4)
+    n = len(cast)
+    span = (24, 112) if big else (30, 170)
+    for i, (c, k) in enumerate(cast):
+        x = (span[0] + span[1]) / 2 if n == 1 else span[0] + (span[1] - span[0]) * (i + .5) / n
+        sc = (.62 if k != 'grown' else .56) if n == 1 else (.5 if n == 2 else .42)
+        if held and i == 0:
+            o += holding(c, held, round(x), 178, sc, arms='hold', ts=.22, **{a: v for a, v in kw.items() if a != 'arms'})
+        else:
+            o += who_(c, round(x), 178, sc, **kw)
+    return o + R(8, 8, 184, 184, None, rx=16)
 
 
 def literacy(sl):
@@ -359,6 +395,17 @@ def fallback(sl):
     t = say(p, end='') if len(p) > 1 else p[0]
     return card_of(t) if fits(t) and len(p) <= 7 else None
 
+
+# a person-led slug that m01 could only print as a word card gets its scene
+for sl in sorted(lib.READ):
+    p = sl.split('_')
+    if len(p) > 1 and person_of(p[0]) and text_card(sl):
+        try:
+            pic = person_scene(p)
+        except (KeyError, IndexError, ValueError, TypeError):
+            pic = None
+        if pic:
+            art(sl, pic)
 
 for sl in TODO:
     if sl in lib.ALL or resolves(sl) or sl.startswith('tutor'):
