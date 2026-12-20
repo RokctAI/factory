@@ -8,6 +8,8 @@ body:
       value: |
         Fields below are parsed by `.github/workflows/app_spawn.yml`. Keep the headings intact.
 
+        Repo that only stores files (logs, backups), not an app? Add the `storage` label before `approved`: the repo is made private with a README only, and no Build v0 issue.
+
   - type: input
     id: app_name
     attributes:

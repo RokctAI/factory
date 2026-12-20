@@ -10,10 +10,18 @@ on:
       # test_seed_app_repo.py asserts invariants on the committed template
       # tree (layered layout, no .relation), so template edits must run it.
       - 'templates/app/**'
+      # test_spawn_labels.py checks the storage template and the storage
+      # wiring in the two spawn workflows.
+      - 'templates/storage/**'
+      - '.github/workflows/app_create.yml'
+      - '.github/workflows/app_spawn.yml'
   pull_request:
     paths:
       - '.github/scripts/**'
       - 'templates/app/**'
+      - 'templates/storage/**'
+      - '.github/workflows/app_create.yml'
+      - '.github/workflows/app_spawn.yml'
   workflow_dispatch:
 
 jobs:

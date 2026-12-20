@@ -16,6 +16,12 @@ name: App Create (reusable)
 # that is not app_spawn.yml cannot hand us `rokctai` and silently lose the
 # protocol bootstrap. See .github/scripts/owners.py.
 #
+# `kind: storage` (the `storage` label on the idea, queue item 106) makes a
+# bare storage repo instead: always private whatever `visibility` says,
+# seeded from templates/storage/ (a README that says it is not an app), no
+# stack, no Build v0 issue and no roadmap hand-off. Repos that only hold
+# files (audit-logs, platform-backups) need nothing an agent would build.
+#
 # The final step hands the new repo to the fleet's roadmap module so the
 # factory's own machinery can pick it up. It is optional and advisory: by the
 # time it runs the repo exists and Build v0 is open, so it never fails the
@@ -51,6 +57,11 @@ on:
         required: false
         type: string
         default: ''
+      # `app` (default) or `storage`. See the header.
+      kind:
+        required: false
+        type: string
+        default: 'app'
     secrets:
       FACTORY_PAT:
         required: true
@@ -86,6 +97,27 @@ jobs:
           echo "owner=$owner" >> "$GITHUB_OUTPUT"
           echo "Target owner resolved to $owner (given: $RAW_OWNER)."
 
+      # A storage repo is never public and takes no stack. Checked here, not
+      # only in app_spawn.yml, because any caller can reach this workflow.
+      - name: Resolve kind and visibility
+        id: kind
+        env:
+          KIND: ${{ inputs.kind }}
+          STACK: ${{ inputs.stack }}
+          VISIBILITY: ${{ inputs.visibility }}
+        run: |
+          if [ "$KIND" = "storage" ] && [ -n "$STACK" ]; then
+            echo "::error::A storage repo takes no stack (got stack '$STACK')."
+            exit 1
+          fi
+          visibility=$(python3 .github/scripts/spawn_labels.py visibility \
+            --kind "$KIND" --visibility "$VISIBILITY")
+          if [ "$visibility" != "$VISIBILITY" ]; then
+            echo "Visibility '$VISIBILITY' changed to '$visibility' for kind '$KIND'."
+          fi
+          echo "visibility=$visibility" >> "$GITHUB_OUTPUT"
+          echo "Kind: $KIND; visibility: $visibility"
+
       # Fail here with the scope named, not later with a bare 404 from the
       # creation call. A classic PAT advertises its scopes in a response
       # header; a fine-grained one does not, so that case is only warned on.
@@ -118,7 +150,7 @@ jobs:
           OWNER: ${{ steps.owner.outputs.owner }}
           NAME: ${{ inputs.name }}
           TARGET: ${{ steps.owner.outputs.owner }}/${{ inputs.name }}
-          VISIBILITY: ${{ inputs.visibility }}
+          VISIBILITY: ${{ steps.kind.outputs.visibility }}
           DESCRIPTION: ${{ inputs.description }}
         run: |
           if gh repo create "$TARGET" --"$VISIBILITY" --description "$DESCRIPTION" 2>create.err; then
@@ -166,20 +198,33 @@ jobs:
           gh repo edit "$TARGET" --add-topic "$STACK" \
             || echo "::warning::Could not set topic '$STACK' on $TARGET; continuing."
 
+      # Best-effort like the stack topic: marks a storage repo as such on its
+      # repo page so nobody mistakes it for an app waiting to be built.
+      - name: Set storage topic on the repo
+        if: inputs.kind == 'storage'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          TARGET: ${{ steps.owner.outputs.owner }}/${{ inputs.name }}
+        run: |
+          gh repo edit "$TARGET" --add-topic storage \
+            || echo "::warning::Could not set topic 'storage' on $TARGET; continuing."
+
       - name: Seed scaffold
         env:
           APP_SPEC: ${{ inputs.spec }}
           STACK: ${{ inputs.stack }}
+          TEMPLATE: ${{ inputs.kind == 'storage' && 'templates/storage' || 'templates/app' }}
         run: |
           printf '%s\n' "$APP_SPEC" > spec.txt
           python3 .github/scripts/seed_app_repo.py \
-            --template templates/app \
+            --template "$TEMPLATE" \
             --dest seed \
             --name "${{ inputs.name }}" \
             --description "${{ inputs.description }}" \
             --spec-file spec.txt \
             --owner "${{ steps.owner.outputs.owner }}" \
-            --visibility "${{ inputs.visibility }}" \
+            --visibility "${{ steps.kind.outputs.visibility }}" \
             --issue "${{ inputs.source_issue }}" \
             ${STACK:+--stack "$STACK"}
 
@@ -224,7 +269,9 @@ jobs:
       # `gh issue create` also touches GraphQL (repository lookup), so it can
       # fail on the same spent quota as `gh repo create` above. Same shape:
       # try gh first, then the REST issues endpoint with the same title/body.
+      # A storage repo has nothing to build, so no Build v0 issue.
       - name: Open Build v0 issue
+        if: inputs.kind != 'storage'
         env:
           GH_TOKEN: ${{ secrets.FACTORY_PAT }}
           TARGET: ${{ steps.owner.outputs.owner }}/${{ inputs.name }}
@@ -259,6 +306,7 @@ jobs:
       # already produced a repo and an issue must not go red for a backend
       # that was slow, unconfigured, or having a bad day.
       - name: Register with the roadmap
+        if: inputs.kind != 'storage'
         continue-on-error: true
         env:
           RLMS_SITE_URL: ${{ secrets.RLMS_SITE_URL }}
