@@ -40,6 +40,7 @@ jobs:
       owner: ${{ steps.fields.outputs.owner }}
       spec: ${{ steps.fields.outputs.spec }}
       stack: ${{ steps.stack.outputs.stack }}
+      kind: ${{ steps.stack.outputs.kind }}
     steps:
       # Only an `app-idea` issue has the form fields to spawn from. This step
       # runs only when that label is missing and does nothing but record why
@@ -52,28 +53,28 @@ jobs:
           echo "reason=This issue is not an app idea — it has no \`app-idea\` label, so there is nothing to spawn from it. File the idea with the **App idea** form (\`.github/ISSUE_TEMPLATE/app-idea.yml\`), or add the \`app-idea\` label to this issue, then re-apply \`approved\`." >> "$GITHUB_OUTPUT"
           exit 1
 
-      # One stack label picks the template overlay the new repo is seeded
-      # with; none means the stack-neutral common scaffold. Two or more is a
-      # contradiction nobody can resolve downstream, so it fails here and
-      # goes out through the same "Report failure on the issue" step the
-      # other guards use.
-      - name: Resolve stack label
+      # Labels carry two choices. One stack label picks the template overlay
+      # the new repo is seeded with; none means the stack-neutral common
+      # scaffold. The `storage` label makes a bare private storage repo with
+      # no app scaffold and no Build v0 issue (queue item 106). Two stack
+      # labels, or `storage` with a stack label, is a contradiction nobody
+      # can resolve downstream, so it fails here and goes out through the
+      # same "Report failure on the issue" step the other guards use. The
+      # rules live in .github/scripts/spawn_labels.py, where they are tested.
+      - uses: actions/checkout@v4
+
+      - name: Resolve stack and storage labels
         id: stack
         env:
           LABELS_JSON: ${{ toJSON(github.event.issue.labels.*.name) }}
         run: |
-          stacks=$(python3 -c 'import json, os
-          labels = set(json.loads(os.environ["LABELS_JSON"]))
-          print(" ".join(sorted(labels & {"flutter", "nextjs", "frappe"})))')
-          count=$(echo "$stacks" | wc -w)
-          if [ "$count" -gt 1 ]; then
-            echo "reason=This issue carries more than one stack label ($(echo "$stacks" | sed 's/ /, /g')) — the spawn cannot pick one. Remove all but one of \`flutter\`/\`nextjs\`/\`frappe\`, then re-apply \`approved\`." >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
-          echo "stack=$stacks" >> "$GITHUB_OUTPUT"
-          echo "Stack: ${stacks:-(none — common scaffold only)}"
-
-      - uses: actions/checkout@v4
+          python3 .github/scripts/spawn_labels.py labels \
+            --labels-json "$LABELS_JSON" 2> labels.err || {
+              { echo "reason<<EOF"; cat labels.err; echo "EOF"; } >> "$GITHUB_OUTPUT"
+              cat labels.err
+              exit 1
+            }
+          cat labels.err
 
       - name: Parse issue form
         id: fields
@@ -131,6 +132,7 @@ jobs:
       spec: ${{ needs.parse.outputs.spec }}
       source_issue: ${{ github.event.issue.html_url }}
       stack: ${{ needs.parse.outputs.stack }}
+      kind: ${{ needs.parse.outputs.kind }}
     # Actions cannot resolve a secret by a name held in a variable, so the
     # override is a second optional secret rather than an indirection: set
     # FACTORY_PAT when the target owner needs a different token from the one
@@ -155,12 +157,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_URL: ${{ needs.create.outputs.repo_url }}
+          KIND: ${{ needs.parse.outputs.kind }}
         run: |
+          if [ "$KIND" = "storage" ]; then
+            next="Storage repo, private: it holds a README only, with no app scaffold and no **Build v0** issue."
+          else
+            next="The brief is in \`docs/spec.md\` and a **Build v0** issue is open there."
+          fi
           gh issue comment ${{ github.event.issue.number }} \
             --repo ${{ github.repository }} \
             --body "$(printf '%s\n\n%s\n' \
               "🏗 Spawned **${{ needs.parse.outputs.owner }}/${{ needs.parse.outputs.name }}** → ${REPO_URL}" \
-              "The brief is in \`docs/spec.md\` and a **Build v0** issue is open there.")"
+              "$next")"
           gh issue close ${{ github.event.issue.number }} \
             --repo ${{ github.repository }} \
             --reason completed

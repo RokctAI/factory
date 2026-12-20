@@ -38,9 +38,35 @@ re-applying the label retries.
 | `nextjs` | Ray, by hand, optional | Seed the Next.js stack overlay. |
 | `flutter` | Ray, by hand, optional | Seed the Flutter stack overlay. |
 | `frappe` | Ray, by hand, optional | Seed the Frappe stack overlay. |
+| `storage` | Ray, by hand, optional | Make a bare private storage repo, not an app. |
 
 `app-idea` and `approved` must both be present for the spawn to run;
 `approved` on anything without `app-idea` is ignored.
+
+### Storage repos (`storage` label)
+
+Some repos only hold files that another job writes, such as `audit-logs`
+(the audit log shipper) and `platform-backups` (the nightly backup). They are
+not apps, and seeding them from `templates/app/` used to leave an agent build
+brief and an open **Build v0** issue in a repo nobody should build in.
+
+Put the `storage` label on the idea before `approved`, and the spawn makes:
+
+- a **private** repo, whatever the form's Visibility says (a storage repo is
+  never public);
+- one file, `README.md`, from `templates/storage/`: the name, the one-line
+  description, a line that says this is a storage repo and not an app, and
+  the source issue. No `AGENTS.md`, no `docs/spec.md`, no bootstrap, no
+  workflows;
+- the `storage` topic on the repo (best-effort, like the stack topic);
+- **no** Build v0 issue and **no** roadmap hand-off.
+
+`storage` with a stack label is a contradiction (there is no app to put on a
+stack) and fails loudly like two stack labels do. The label rules live in
+`.github/scripts/spawn_labels.py`; `app_create.yml` takes them as its `kind`
+input (`app` by default, or `storage`) and checks the private rule again
+itself, because any caller can reach it. Branch protection, tokens and
+anything else the issue asks for are still done by hand.
 
 ### Stack labels and per-stack templates
 

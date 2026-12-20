@@ -41,6 +41,7 @@ An autonomous publishing factory that generates, evaluates, improves, and publis
 - `books/drafts/`: In-progress book projects.
 - `books/published/`: Completed and published books.
 - `templates/app/`: Scaffold for spawned app repos — see [docs/app-factory.md](docs/app-factory.md).
+- `templates/storage/`: The one-file README for storage repos (the `storage` label), which get no app scaffold and no Build v0 issue.
 - How an approved app idea becomes a repository: [docs/app-spawn-lifecycle.md](docs/app-spawn-lifecycle.md).
 
 ## 📖 Ledger

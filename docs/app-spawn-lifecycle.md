@@ -36,6 +36,10 @@ no API in between, just markdown headings.
 - **Target owner** (optional) — falls back to the `FACTORY_TARGET_OWNER` repo
   variable, then to `RokctAI`.
 
+A third, optional label, `storage`, turns the spawn into a bare private
+storage repo: a README only, no Build v0 issue, no roadmap hand-off. See
+[Storage repos](app-factory.md#storage-repos-storage-label).
+
 ## Parsing, and the trap in it
 
 [`parse_app_idea.py`](../.github/scripts/parse_app_idea.py) splits the body on
