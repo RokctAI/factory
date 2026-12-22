@@ -1,0 +1,55 @@
+name: Search tool comparison (one-off)
+on:
+  push:
+    branches: ['claude/search-compare-once']
+permissions: {}
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Start both tools on their normal settings
+        run: |
+          mkdir -p "$RUNNER_TEMP/sx"
+          cat > "$RUNNER_TEMP/sx/settings.yml" <<EOF
+          use_default_settings: true
+          server: {secret_key: "$(openssl rand -hex 16)", limiter: false}
+          search: {formats: [html, json]}
+          EOF
+          docker run -d --name sx -e GRANIAN_HOST=0.0.0.0 -p 127.0.0.1:18888:8080 -v "$RUNNER_TEMP/sx/settings.yml:/etc/searxng/settings.yml:ro" searxng/searxng@sha256:56b2e6d3c3d1ba7dc91d85404a84fadf9138e7ccb88bdd55571f2840390354e6
+          for e in bing duckduckgo brave mojeek qwant yahoo yandex; do printf '[[engines]]\nname = "%s"\ndisabled = false\n\n' "$e"; done > "$RUNNER_TEMP/on.toml"
+          docker run -d --name rxon -p 127.0.0.1:18890:29483 -v "$RUNNER_TEMP/on.toml:/app/settings.toml:ro" ghcr.io/rustxng/rustxng:1.2.0
+          docker run -d --name rx -p 127.0.0.1:18889:29483 ghcr.io/rustxng/rustxng:1.2.0
+          sleep 20
+          docker image inspect ghcr.io/rustxng/rustxng:1.2.0 --format '{{json .RepoDigests}}'
+          docker ps; docker logs rx 2>&1 | tail -3; docker logs rxon 2>&1 | tail -5
+      - name: Same searches through both, spaced out
+        run: |
+          cat > "$RUNNER_TEMP/c.py" <<'EOF'
+          import json,time,urllib.request,urllib.parse
+          Q={"business":["plumber in Polokwane contact number","borehole drilling company Limpopo","Builders Warehouse Pretoria trading hours","cash and carry wholesaler Polokwane"],
+          "tender":["eTenders portal South Africa cleaning services tender 2026","Limpopo road maintenance tender December 2026","SANRAL open tenders","how to register on the Central Supplier Database South Africa"],
+          "price":["diesel price South Africa December 2026","Toyota Hilux price South Africa 2026","50kg cement price South Africa","Eskom electricity price per kWh 2026"],
+          "news":["South Africa news today","load shedding news December 2026","South African Reserve Bank repo rate decision","Springboks latest news"],
+          "fact":["CIPC annual return fee","national minimum wage South Africa 2026","VAT registration threshold South Africa","capital cities of South Africa","South Africa public holidays 2027"]}
+          T=[("SX","http://127.0.0.1:18888/search"),("RX","http://127.0.0.1:18889/search"),("RXON","http://127.0.0.1:18890/search")]
+          i=0
+          for k,qs in Q.items():
+              for q in qs:
+                  for n,b in T[i%3:]+T[:i%3]:
+                      t=time.time()
+                      try:
+                          d=json.load(urllib.request.urlopen(b+"?"+urllib.parse.urlencode({"q":q,"format":"json"}),timeout=20))
+                          o={"n":len(d["results"]),"bad":d["unresponsive_engines"],"ans":[str(a)[:200] for a in d["answers"]],"info":[str(a.get("infobox"))[:80] for a in d["infoboxes"]],"top":[[r["url"][:160],(r.get("title") or "")[:90],(r.get("content") or "")[:160],r.get("engines")] for r in d["results"][:5]],
+                             "by":{e:sum(e in (r.get("engines") or []) for r in d["results"]) for e in {e for r in d["results"] for e in (r.get("engines") or [])}}}
+                      except Exception as e: o={"err":repr(e)[:200]}
+                      print("ROW "+json.dumps({"i":i,"k":k,"q":q,"t":n,"ms":round((time.time()-t)*1000),**o},ensure_ascii=False),flush=True)
+                      time.sleep(4)
+                  i+=1; time.sleep(3)
+          EOF
+          python3 "$RUNNER_TEMP/c.py"
+      - name: Memory and refusals
+        if: always()
+        run: |
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' sx rx rxon
+          docker logs sx 2>&1 | grep -iE "captcha|denied|too many|suspend|timeout" | cut -c1-200 | sort | uniq -c | sort -rn | head -20
