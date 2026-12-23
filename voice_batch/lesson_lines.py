@@ -284,7 +284,8 @@ def pending_items(items: list[dict], manifest: dict, ref_sha: str, redo: list[di
 
 
 def load_first(path: Path = FIRST_FILE) -> list[dict]:
-    """The classes to finish before all others: [{"subject", "grades"}]."""
+    """The classes to finish before all others, in that order:
+    [{"subject" ("*" = every), "grades", "terms"}], a missing list = all."""
     try:
         return json.loads(path.read_text(encoding="utf-8"))["first"]
     except OSError:
@@ -309,12 +310,15 @@ def _topic_week(lessons_root: Path, subject: str, grade_part: str, term: str, to
 
 
 def first_rank(lessons_root: Path, rel: str, grade: int, first: list[dict]) -> tuple | None:
-    """Sort key of a lesson in the classes to finish first (term, week, grade),
-    None for every other lesson."""
+    """Sort key of a lesson in the classes to finish first (their place in the
+    list, term, week, grade), None for every other lesson."""
     subject, _s, grade_part, term, topic, _l = rel.split("/")
-    if not any(c["subject"] == subject and grade in c["grades"] for c in first):
+    place = next((i for i, c in enumerate(first) if c["subject"] in (subject, "*")
+                  and grade in c.get("grades", [grade])
+                  and int(term.removeprefix("term")) in c.get("terms", [1, 2, 3, 4])), None)
+    if place is None:
         return None
-    return (term, _topic_week(lessons_root, subject, grade_part, term, topic), grade)
+    return (place, term, _topic_week(lessons_root, subject, grade_part, term, topic), grade)
 
 
 def words(items: list[dict]) -> int:

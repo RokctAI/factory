@@ -328,9 +328,15 @@ said yes: `ref.wav` goes to `voices/refs/`, and the persona gets its entry in `l
 (`ref_sha256` and the pitch from `try.json`) and `voice_family` in its agent voice record. The next run then starts
 its parts, first the classes in `lesson_first.json`.
 
-Order: the classes in [`lesson_first.json`](lesson_first.json) go before all
-others, by term, the topic's week and grade, and take as many jobs as they
-need. While they have parts pending, a run that ended well starts the next.
+A finished lesson is one audio.mp3: the first tutor's part, the class's
+questions read aloud by the grade host and answered by the first tutor, then
+the second tutor's part (`lesson_audio.py assemble`). `timings.json` beside it
+tells the release where each segment and question sits, so the app's board
+and drawings keep time with the voices.
+
+Order: the classes in [`lesson_first.json`](lesson_first.json) one after the
+other, each by term, the topic's week and grade, then everything else. They
+take as many jobs as they need. While they have parts pending, a run that ended well starts the next.
 
 Versions: every voice job installs [`constraints.txt`](constraints.txt),
 the exact set that last worked, never the newest (torch 2.16 stopped all

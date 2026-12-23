@@ -226,7 +226,7 @@ def cmd_fetch(args) -> int:
     caps = L.curriculum_root(lessons_root)
     r = L.roles(lessons_root, caps / args.lesson)
     import lesson_audio as LA
-    want = LA.tutor_keys(lessons_root, r)
+    want = LA.lesson_keys(lessons_root, r)
     for persona in dict.fromkeys(p for p, _k in want):
         mpath = L.manifest_path(caps, r, persona)
         m = json.loads(mpath.read_text(encoding="utf-8")) if mpath.is_file() else {}
