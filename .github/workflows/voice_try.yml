@@ -1,0 +1,152 @@
+name: Voice try
+
+# A new speaker's voice, tried before it is switched on (voice_batch/voice_try.py):
+# takes the recording the owner put in voices/incoming/ of the private voice
+# repo, cleans it, cuts the best 20 to 26 seconds as the reference and reads two
+# short passages of a real lesson with it. Everything goes to a private lessons
+# pre-release (voice-try-<persona>-<run>) for him to listen to. It switches
+# nothing on: only his yes puts a persona in voice_batch/lesson_voices.json.
+#
+# PUBLIC-REPO SAFETY, as voice_batch.yml: started by hand only, no artifacts, no
+# audio cached; the recording's file name and the lesson text are never printed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      persona:
+        description: 'Persona to try, e.g. tutor_002'
+        required: true
+      lesson:
+        description: 'A lesson path under school/curriculum/CAPS in which the persona speaks'
+        required: true
+      ddpm_steps:
+        description: 'Diffusion steps (10; 20 when the voice sounds robotic)'
+        default: '10'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-try
+
+env:
+  PYTHON_VERSION: '3.11'
+  VIBEVOICE_REPO: https://github.com/vibevoice-community/VibeVoice.git
+  VIBEVOICE_REF: 952326ddb264062466a888cf32a5b2f4e803e16e
+  TTS_MODEL: microsoft/VibeVoice-1.5B
+  TTS_MODEL_REVISION: c00898d257e6b46004e3e2866a47534085fb685a
+  RADIO_ADS_ASR_MODEL: ${{ vars.ASR_MODEL || 'base.en' }}
+  HF_HOME: /home/runner/.cache/huggingface
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  TEAM_ROOT: ${{ github.workspace }}/.agent/lms/team
+  VOICE_REPO: ${{ vars.VOICE_REPO || 'RokctAI/lessons' }}
+  VOICE_ROOT: ${{ vars.VOICE_ROOT || 'voices' }}
+  PERSONA: ${{ inputs.persona }}
+  LESSON: ${{ inputs.lesson }}
+  DDPM_STEPS: ${{ inputs.ddpm_steps }}
+
+jobs:
+  try:
+    name: Try ${{ inputs.persona }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v4
+
+      - name: Check out lessons (private; text only)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/lessons
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: _lessons
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /school/scripts/CAPS/
+            /school/curriculum/CAPS/*/session/
+
+      - name: Check out agent team (private; read-only)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/agent
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: .agent
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /lms/team/tutors/CAPS/
+            /lms/team/assistants/CAPS/
+            /lms/team/voices/*.json
+            /lms/team/scripts/
+            !/lms/team/tutors/CAPS/**/*.wav
+            !/lms/team/tutors/CAPS/**/*.m4a
+            !/lms/team/assistants/CAPS/**/*.wav
+            !/lms/team/assistants/CAPS/**/*.m4a
+
+      - name: Check out the recording (private)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.VOICE_REPO }}
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: .voices
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: ${{ env.VOICE_ROOT }}/incoming
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            voice_batch/requirements.txt
+            voice_batch/constraints.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.15.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cpu
+          git clone --quiet "$VIBEVOICE_REPO" "$RUNNER_TEMP/VibeVoice"
+          git -C "$RUNNER_TEMP/VibeVoice" checkout --quiet "$VIBEVOICE_REF"
+          python -m pip install -c voice_batch/constraints.txt -e "$RUNNER_TEMP/VibeVoice"
+          python -m pip install -c voice_batch/constraints.txt -r voice_batch/requirements.txt
+
+      - name: Restore model weights
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.HF_HOME }}/hub
+          key: radio-ads-hf-vibevoice15b-${{ env.TTS_MODEL_REVISION }}-whisper-${{ env.RADIO_ADS_ASR_MODEL }}
+          restore-keys: |
+            radio-ads-hf-vibevoice15b-${{ env.TTS_MODEL_REVISION }}-
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+
+      - name: Clean the recording and cut the reference
+        run: |
+          set +x
+          name=$(python -c "import json, os; print(json.load(open(f\".agent/lms/team/voices/{os.environ['PERSONA']}.voice.json\"))['name'])")
+          python voice_batch/voice_try.py ref --incoming ".voices/$VOICE_ROOT/incoming" --persona "$PERSONA" \
+            --name "$name" --out "$RUNNER_TEMP/try"
+
+      - name: Read two passages
+        run: |
+          set +x
+          model_path=$(python -c "import os; from huggingface_hub import snapshot_download; print(snapshot_download(os.environ['TTS_MODEL'], revision=os.environ['TTS_MODEL_REVISION']))")
+          python voice_batch/voice_try.py read --lessons-root _lessons --agent-root .agent --persona "$PERSONA" \
+            --lesson "$LESSON" --model-path "$model_path" --ddpm-steps "$DDPM_STEPS" --out "$RUNNER_TEMP/try"
+
+      - name: Publish to a private lessons pre-release
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          set +x
+          tag="voice-try-$PERSONA-$GITHUB_RUN_ID"
+          gh release create "$tag" --repo RokctAI/lessons --prerelease --target main --title "Voice try: $PERSONA" \
+            --notes "sample-1 and sample-2 read a real lesson; ref.wav is the cut the voice is made from. Not switched on."
+          gh release upload "$tag" "$RUNNER_TEMP/try"/*.mp3 "$RUNNER_TEMP/try/ref.wav" "$RUNNER_TEMP/try/try.json" --repo RokctAI/lessons
+          echo "Published to RokctAI/lessons release $tag" | tee -a "$GITHUB_STEP_SUMMARY"
