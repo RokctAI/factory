@@ -238,17 +238,19 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: voice_batch/requirements.txt
+          cache-dependency-path: |
+            voice_batch/requirements.txt
+            voice_batch/constraints.txt
 
       - name: Install Python dependencies (CPU torch, pinned VibeVoice fork, rokct-media)
         run: |
           python -m pip install --upgrade pip
-          python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install torch==2.15.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cpu
           git clone --quiet "$VIBEVOICE_REPO" "$RUNNER_TEMP/VibeVoice"
           git -C "$RUNNER_TEMP/VibeVoice" checkout --quiet "$VIBEVOICE_REF"
-          python -m pip install -e "$RUNNER_TEMP/VibeVoice"
-          python -m pip install -r voice_batch/requirements.txt
-          python -m pip install "rokct-media @ git+https://github.com/RokctAI/The-Rokct-Protocol@${ROKCT_MEDIA_REF}#subdirectory=core/utils/rokct_media"
+          python -m pip install -c voice_batch/constraints.txt -e "$RUNNER_TEMP/VibeVoice"
+          python -m pip install -c voice_batch/constraints.txt -r voice_batch/requirements.txt
+          python -m pip install -c voice_batch/constraints.txt "rokct-media @ git+https://github.com/RokctAI/The-Rokct-Protocol@${ROKCT_MEDIA_REF}#subdirectory=core/utils/rokct_media"
           echo "Takes and QC gate: $MEDIA_ENGINE"
 
       # SHARED with voice_batch.yml and radio_ads.yml: same path, same key.
@@ -287,21 +289,16 @@ jobs:
       # resumes those lines instead of starting them over (they never
       # finished on CPU otherwise: no new lesson audio 2026-11-24..12-12).
       # Lesson audio is private: kept on a private lessons pre-release, never
-      # in this public repo's Actions cache.
+      # in this public repo's Actions cache. One file per lesson part, so the
+      # jobs of one persona don't save over each other (audio_work.py).
       - name: Restore unfinished takes
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
           PERSONA: ${{ matrix.persona }}
+          LESSONS: ${{ matrix.lessons }}
         run: |
-          mkdir -p "$RUNNER_TEMP/lesson_audio"
-          if gh release download audio-work --repo RokctAI/lessons --pattern "work-$PERSONA.tar.gz" \
-               --dir "$RUNNER_TEMP" --clobber 2>/dev/null; then
-            tar -xzf "$RUNNER_TEMP/work-$PERSONA.tar.gz" -C "$RUNNER_TEMP/lesson_audio"
-            rm -f "$RUNNER_TEMP/work-$PERSONA.tar.gz"
-            echo "restored unfinished takes for $PERSONA"
-          else
-            echo "no unfinished takes for $PERSONA"
-          fi
+          python voice_batch/ci/audio_work.py restore --lessons-root _lessons --persona "$PERSONA" \
+            --lessons "$LESSONS" --work "$RUNNER_TEMP/lesson_audio"
 
       # Checkpoints (lesson_stems.py push) upload the passed stems to the
       # pre-release and commit the lesson records as the job goes; the push
@@ -329,18 +326,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
           PERSONA: ${{ matrix.persona }}
+          LESSONS: ${{ matrix.lessons }}
         run: |
-          gh release view audio-work --repo RokctAI/lessons >/dev/null 2>&1 ||
-            gh release create audio-work --repo RokctAI/lessons --prerelease --target main \
-              --title "Lesson audio: unfinished takes" --notes "Work state for runs that hit the time budget." ||
-            gh release view audio-work --repo RokctAI/lessons >/dev/null
-          w="$RUNNER_TEMP/lesson_audio"
-          if [ -d "$w" ] && [ -n "$(ls -A "$w")" ]; then
-            tar -czf "$RUNNER_TEMP/work-$PERSONA.tar.gz" -C "$w" .
-            gh release upload audio-work "$RUNNER_TEMP/work-$PERSONA.tar.gz" --repo RokctAI/lessons --clobber
-          else
-            gh release delete-asset audio-work "work-$PERSONA.tar.gz" --repo RokctAI/lessons --yes 2>/dev/null || true
-          fi
+          python voice_batch/ci/audio_work.py save --lessons-root _lessons --persona "$PERSONA" \
+            --lessons "$LESSONS" --work "$RUNNER_TEMP/lesson_audio"
 
   animations:
     name: Export Manim scenes

@@ -316,7 +316,15 @@ Every three hours the plan job packs pending parts into up to
 `LESSON_AUDIO_JOBS` (6) jobs of one persona, about `LESSON_AUDIO_JOB_WORDS`
 (4000) words each. A job renders with the batch render and QC above, but
 one seed per round (11, 22, 33, 44, 55), and stops cleanly at the time
-budget; the next run carries on.
+budget; the next run carries on. Takes of a line that isn't done yet wait
+on the private lessons pre-release `audio-work`, one file per lesson part
+([`ci/audio_work.py`](ci/audio_work.py)).
+
+Versions: every voice job installs [`constraints.txt`](constraints.txt),
+the exact set that last worked, never the newest (torch 2.16 stopped all
+lesson audio from 2026-12-16 to 12-23). To move them: change the file and
+the torch line in the workflows, run Lesson audio by hand on one lesson
+(`only`, `max_jobs` 1), merge when a line passes.
 
 Where things go:
 
