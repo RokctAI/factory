@@ -10,7 +10,8 @@ A lesson is ready once EVERY speaker's part is in: each of its speakers
 complete voice/<persona>/manifest.json, every line passed and uploaded
 (owner, 2026-10-16: the release copies the parts once everything is there).
 For a ready lesson without an audio.mp3 under the audio root this fetches
-the tutors' script-segment stems, joins them into <audio root>/<rel>/audio.mp3
+the stems, joins them into <audio root>/<rel>/audio.mp3 (the tutors' script,
+with the class's questions read aloud between the two parts)
 with timings.json (exact segment bounds, which release_on_complete reads),
 and, when the folder has a good animations.export.json, writes the folder's
 animations.json aligned to that audio (release_on_complete uses it as is).
@@ -49,7 +50,7 @@ def ready(lessons_root: Path, folder: Path) -> dict | None:
     return r if speakers and all(part_complete(caps, r, p) for p in speakers) else None
 
 
-def align_export(lessons_root: Path, folder: Path, audio_seconds: float) -> bool:
+def align_export(lessons_root: Path, folder: Path, audio: Path, audio_seconds: float) -> bool:
     exp = folder / "animations.export.json"
     try:
         anim = json.loads(exp.read_text(encoding="utf-8"))
@@ -61,8 +62,10 @@ def align_export(lessons_root: Path, folder: Path, audio_seconds: float) -> bool
     if anim.get("source_sha256") != lesson_animations.scene_sha(folder):
         return False  # stale: the release exports the current scene itself
     anim.pop("source_sha256", None)
-    _rel, lm, _ar = L._import_release(lessons_root)
-    lm.align_animations(anim, folder / "animations.json", audio_seconds)
+    rel, lm, _ar = L._import_release(lessons_root)
+    segments = lm.split_script_into_segments((folder / "script.md").read_text(encoding="utf-8"))
+    _bounds, spoken = rel.load_timings(audio, len(segments))
+    lm.align_animations(anim, folder / "animations.json", audio_seconds, spoken)
     return True
 
 
@@ -101,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
                     "--lesson", rel, "--out", str(dst)]) != 0:
             continue
         seconds = LA.probe_seconds(dst / "audio.mp3")
-        anim = align_export(lessons_root, folder, seconds)
+        anim = align_export(lessons_root, folder, dst / "audio.mp3", seconds)
         print(f"{rel}: audio {seconds:.1f}s from stems, animations {'from export' if anim else 'exported at release'}")
         made += 1
     print(f"{made} lesson(s) prepared from stems")

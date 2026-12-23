@@ -127,16 +127,25 @@ class Planning(unittest.TestCase):
             f.write_text(json.dumps({"terms": [{"term": 1, "topics": [{"name": "Exponents, equations", "weeks": [5, 6]}]}]}))
             first = [{"subject": "maths", "grades": [10]}]
             rel = "maths/session/grade10/term1/exponents-equations/laws"
-            self.assertEqual(L.first_rank(Path(d), rel, 10, first), ("term1", 5, 10))
+            self.assertEqual(L.first_rank(Path(d), rel, 10, first), (0, "term1", 5, 10))
             self.assertEqual(L.first_rank(Path(d), rel.replace("exponents-equations", "exponents"), 10, first),
-                             ("term1", 5, 10))
-            self.assertEqual(L.first_rank(Path(d), rel.replace("exponents-", "x-"), 10, first), ("term1", 99, 10))
+                             (0, "term1", 5, 10))
+            self.assertEqual(L.first_rank(Path(d), rel.replace("exponents-", "x-"), 10, first), (0, "term1", 99, 10))
             self.assertIsNone(L.first_rank(Path(d), rel, 10, [{"subject": "geography", "grades": [10]}]))
+
+    def test_the_owners_order_maths_term_1_then_every_term_1_then_the_rest(self):
+        first = [{"subject": "maths", "grades": [10, 11, 12], "terms": [1]}, {"subject": "*", "terms": [1]}]
+        rank = lambda rel, grade: L.first_rank(Path("/none"), rel, grade, first)  # noqa: E731
+        maths, lower = rank("maths/session/grade12/term1/t/l", 12), rank("maths/session/grade9/term1/t/l", 9)
+        other = rank("geography/session/grade10/term1/t/l", 10)
+        self.assertLess(maths, min(lower, other))
+        self.assertEqual((lower[0], other[0]), (1, 1))
+        self.assertIsNone(rank("maths/session/grade12/term2/t/l", 12))
 
     def test_first_file_is_well_formed(self):
         for c in L.load_first():
-            self.assertEqual(sorted(c), ["grades", "subject"])
-            self.assertTrue(all(isinstance(g, int) for g in c["grades"]))
+            self.assertLessEqual(set(c), {"subject", "grades", "terms"})
+            self.assertTrue(all(isinstance(g, int) for g in c.get("grades", []) + c.get("terms", [])))
 
     def test_blocked_same_family_and_r3(self):
         agent = Path(tempfile.mkdtemp())
@@ -245,12 +254,15 @@ class EndToEnd(unittest.TestCase):
                                        Path("/ref.wav"), Path("/s"), Path("/agent"))
         with mock.patch.object(lesson_audio, "tutor_keys",
                                lambda root, r: [("tutor_001", "seg00"), ("tutor_001", "seg01"), ("tutor_002", "seg02")]), \
+                mock.patch.object(lesson_audio, "break_keys", lambda root, r: []), \
                 mock.patch.object(L, "roles", lambda root, folder: ROLES):
             out = self.tmp / "out"
             rc = lesson_audio.main(["assemble", "--lessons-root", str(self.tmp), "--stems-root", str(self.stems),
                                     "--lesson", REL, "--out", str(out)])
         self.assertEqual(rc, 0)
-        bounds = json.loads((out / "timings.json").read_text())
+        timings = json.loads((out / "timings.json").read_text())
+        self.assertNotIn("break", timings)
+        bounds = timings["segments"]
         self.assertEqual(len(bounds), 3)
         self.assertAlmostEqual(bounds[1]["start"], bounds[0]["end"])
         # MP3 framing pads each stem a little; the bounds are measured on the
