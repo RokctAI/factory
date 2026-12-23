@@ -77,7 +77,8 @@ def cmd_plan(args) -> int:
           f"{stats['unvoiced']} waiting on a voice, {stats['blocked']} blocked, {stats['disabled']} disabled, "
           f"{stats['errors']} unresolved", file=sys.stderr)
     for j in jobs:
-        print(f"  job {j['persona']}: {len(j['lessons'].split(','))} lesson(s), {j['words']} words", file=sys.stderr)
+        print(f"  job {j['persona']}: {len(j['lessons'].split(','))} lesson(s), {j['words']} words"
+              f"{' (first)' if j.get('first') else ''}", file=sys.stderr)
     if args.summary:
         by: dict[str, list[int]] = {}
         for t in todo:
@@ -90,7 +91,7 @@ def cmd_plan(args) -> int:
                 f.write(f"| {p} | {n} | {w} |\n")
             f.write(f"\n{stats['done']} part(s) done, {stats['unvoiced']} waiting on a voice, "
                     f"{len(jobs)} job(s) this run.\n")
-    outputs(count=len(jobs), matrix_json=json.dumps([{"persona": j["persona"], "lessons": j["lessons"]}
+    outputs(count=len(jobs), first_jobs=sum(1 for j in jobs if j.get("first")), matrix_json=json.dumps([{"persona": j["persona"], "lessons": j["lessons"]}
                                                      for j in jobs], separators=(",", ":")))
     return 0
 

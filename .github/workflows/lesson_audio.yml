@@ -27,7 +27,10 @@ name: Lesson audio
 # Every few hours the plan job takes up to LESSON_AUDIO_JOBS (15) jobs of one
 # persona each, packed to about LESSON_AUDIO_JOB_WORDS (4000) pending words;
 # each job stops cleanly at RENDER_BUDGET_MINUTES and checkpoints as it goes,
-# so the next run carries on where it stopped.
+# so the next run carries on where it stopped. The classes in
+# voice_batch/lesson_first.json go before all others, and while they have
+# parts pending each good run starts the next one (GitHub drops most of the
+# three-hourly starts).
 
 on:
   schedule:
@@ -92,6 +95,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       count: ${{ steps.plan.outputs.count }}
+      first_jobs: ${{ steps.plan.outputs.first_jobs }}
       matrix_json: ${{ steps.plan.outputs.matrix_json }}
     steps:
       - name: Check MONOREPO_PAT is set
@@ -330,6 +334,22 @@ jobs:
         run: |
           python voice_batch/ci/audio_work.py save --lessons-root _lessons --persona "$PERSONA" \
             --lessons "$LESSONS" --work "$RUNNER_TEMP/lesson_audio"
+
+  # Only after a run whose jobs all ended well, so a broken run never starts
+  # itself again; the schedule still tries it.
+  next:
+    name: Start the next run
+    needs: [plan, render]
+    if: needs.plan.outputs.first_jobs != '0' && needs.render.result == 'success' && inputs.only == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/lesson_audio.yml/dispatches" -f ref="$GITHUB_REF_NAME"
 
   animations:
     name: Export Manim scenes

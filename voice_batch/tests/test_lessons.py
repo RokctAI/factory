@@ -107,6 +107,37 @@ class Planning(unittest.TestCase):
         self.assertEqual([(j["persona"], j["lessons"]) for j in jobs],
                          [("assistant_005", "a0,a1,a2"), ("tutor_001", "t0"), ("assistant_005", "a3,a4")])
 
+    def test_the_classes_to_finish_first_go_first_in_teaching_order(self):
+        def t(lesson, persona, words, first=None):
+            return {"lesson": lesson, "persona": persona, "words": words, "first": first}
+        todo = [t("other1", "tutor_016", 900), t("g10-week5", "tutor_001", 900, ("term1", 5, 10)),
+                t("g10-term2", "tutor_001", 900, ("term2", 1, 10)), t("g11-week1", "tutor_001", 900, ("term1", 1, 11)),
+                t("g10-week1", "tutor_001", 300, ("term1", 1, 10)), t("other2", "tutor_004", 900)]
+        jobs = L.pack(todo, max_jobs=4, job_words=4000, first_words=1300)
+        self.assertEqual([j["lessons"] for j in jobs], ["g10-week1,g11-week1", "g10-week5", "g10-term2", "other2"])
+        self.assertEqual([bool(j.get("first")) for j in jobs], [True, True, True, False])
+        # They may take every job.
+        self.assertEqual([j["lessons"] for j in L.pack(todo, 2, 4000, first_words=1300)],
+                         ["g10-week1,g11-week1", "g10-week5"])
+
+    def test_first_rank_reads_the_term_and_the_topics_week(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = L.curriculum_root(Path(d)) / "maths/syllabus/grade10.json"
+            f.parent.mkdir(parents=True)
+            f.write_text(json.dumps({"terms": [{"term": 1, "topics": [{"name": "Exponents, equations", "weeks": [5, 6]}]}]}))
+            first = [{"subject": "maths", "grades": [10]}]
+            rel = "maths/session/grade10/term1/exponents-equations/laws"
+            self.assertEqual(L.first_rank(Path(d), rel, 10, first), ("term1", 5, 10))
+            self.assertEqual(L.first_rank(Path(d), rel.replace("exponents-equations", "exponents"), 10, first),
+                             ("term1", 5, 10))
+            self.assertEqual(L.first_rank(Path(d), rel.replace("exponents-", "x-"), 10, first), ("term1", 99, 10))
+            self.assertIsNone(L.first_rank(Path(d), rel, 10, [{"subject": "geography", "grades": [10]}]))
+
+    def test_first_file_is_well_formed(self):
+        for c in L.load_first():
+            self.assertEqual(sorted(c), ["grades", "subject"])
+            self.assertTrue(all(isinstance(g, int) for g in c["grades"]))
+
     def test_blocked_same_family_and_r3(self):
         agent = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, agent)
