@@ -9,6 +9,7 @@ A lesson is ready once EVERY speaker's part is in: each of its speakers
 (first tutor, second tutor in a two-part lesson, the grade's host) has a
 complete voice/<persona>/manifest.json, every line passed and uploaded
 (owner, 2026-10-16: the release copies the parts once everything is there).
+Exception, for the classes in lesson_first.json: speakers_needed().
 For a ready lesson without an audio.mp3 under the audio root this fetches
 the tutors' script-segment stems, joins them into <audio root>/<rel>/audio.mp3
 with timings.json (exact segment bounds, which release_on_complete reads),
@@ -39,12 +40,21 @@ def part_complete(caps: Path, r: dict, persona: str) -> bool:
         and all(e.get("asset") and e["asset"].get("sha256") == e.get("sha256") for e in m.get("lines", []))
 
 
+def speakers_needed(r: dict, voices: dict, first: list[dict]) -> list[str]:
+    """Whose parts a lesson waits for: everybody's, except that in the classes of
+    lesson_first.json a grade host without an approved voice holds nothing up.
+    The lesson's audio is the tutors' alone; the host's questions show as text."""
+    early = any(c["subject"] == r["rel"].split("/")[0] and r["grade"] in c["grades"] for c in first)
+    host = r["host"] if not early or r["host"] in voices else None
+    return [p for p in (r["first"], r["second"], host) if p]
+
+
 def ready(lessons_root: Path, folder: Path) -> dict | None:
     try:
         r = L.roles(lessons_root, folder)
     except L.LessonError:
         return None
-    speakers = [p for p in (r["first"], r["second"], r["host"]) if p]
+    speakers = speakers_needed(r, L.load_voices(), L.load_first())
     caps = L.curriculum_root(lessons_root)
     return r if speakers and all(part_complete(caps, r, p) for p in speakers) else None
 
