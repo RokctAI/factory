@@ -11,7 +11,8 @@ package, in that speaker's approved voice, as soon as the voice exists.
         --persona tutor_001 --lessons <rel>,<rel> --model-path <snapshot> --work $RUNNER_TEMP/la \
         [--checkpoint-cmd "bash voice_batch/ci/push_lessons.sh ..."]
 
-    # a lesson whose tutor parts are all in: one audio.mp3 + timings.json
+    # a lesson whose parts are all in: one audio.mp3 (the tutors' script, with the
+    # class's questions and answers read aloud between the two parts) + timings.json
     python voice_batch/lesson_audio.py assemble --lessons-root _lessons --stems-root <dir> \
         --lesson <rel> --out <dir>
 
@@ -274,12 +275,64 @@ def tutor_keys(lessons_root: Path, r: dict) -> list[tuple[str, str]]:
     return out
 
 
+def break_keys(lessons_root: Path, r: dict) -> list[tuple[tuple[str, str], tuple[str, str]]]:
+    """[((host, ask key), (first tutor, answer key))]: the class's questions,
+    read aloud between the two parts of a two-part lesson. At most the four
+    the app's board shows. A lesson with one tutor has no break."""
+    if not (r["second"] and r["host"]):
+        return []
+    _rel, lm, _ar = L._import_release(lessons_root)
+    folder = L.curriculum_root(lessons_root) / r["rel"]
+    asks = [k for k, _s, _t in L.part_texts(lessons_root, folder, r, r["host"]) if k.endswith("_ask")]
+    answers = {k for k, _s, _t in L.part_texts(lessons_root, folder, r, r["first"]) if k.endswith("_answer")}
+    pairs = [(k, k.replace("_ask", "_answer")) for k in asks]
+    return [((r["host"], q), (r["first"], a)) for q, a in pairs if a in answers][:lm.MAX_BREAK_QUESTIONS]
+
+
+def lesson_keys(lessons_root: Path, r: dict) -> list[tuple[str, str]]:
+    """Every (persona, key) the lesson's audio.mp3 is joined from."""
+    return tutor_keys(lessons_root, r) + [k for pair in break_keys(lessons_root, r) for k in pair]
+
+
 def missing_segments(lessons_root: Path, stems: Path, r: dict) -> list[str]:
     miss = []
-    for who, key in tutor_keys(lessons_root, r):
+    for who, key in lesson_keys(lessons_root, r):
         if not (stems / L.stem_rel(r, who, key)).is_file():
             miss.append(f"{who}/{key}")
     return miss
+
+
+# Quiet around the spoken questions. The first one starts a second after part
+# one, because the app stops the audio there for that subtopic's exercise and
+# puts the question on the board when the audio moves on.
+BREAK_LEAD_S, ASK_GAP_S, ANSWER_GAP_S = 1.0, 0.4, 0.9
+
+
+def join(parts: list[Path], second_from: int, beats: list[tuple[Path, Path]], decode, rate: int):
+    """(pcm chunks, timings.json content): the script segments in order, with
+    the questions and answers between part one and part two (`second_from` is
+    part two's first segment). `decode` gives a stem as 16-bit mono PCM."""
+    chunks, bounds, t, spoken = [], [], 0, None
+
+    def add(pcm: bytes) -> float:
+        nonlocal t
+        chunks.append(pcm)
+        t += len(pcm) // 2
+        return len(pcm) / 2 / rate
+
+    quiet = lambda seconds: b"\0\0" * round(seconds * rate)  # noqa: E731
+    for i, p in enumerate(parts):
+        if beats and i == second_from:
+            add(quiet(BREAK_LEAD_S))
+            spoken = {"start": round(t / rate, 3), "beats": []}
+            for ask, answer in beats:
+                a = add(decode(ask)) + add(quiet(ASK_GAP_S))
+                b = add(decode(answer)) + add(quiet(ANSWER_GAP_S))
+                spoken["beats"].append({"ask_seconds": round(a, 3), "answer_seconds": round(b, 3)})
+        start = t
+        add(decode(p))
+        bounds.append({"start": round(start / rate, 3), "end": round(t / rate, 3)})
+    return chunks, {"segments": bounds, **({"break": spoken} if spoken else {})}
 
 
 def cmd_assemble(args) -> int:
@@ -297,23 +350,31 @@ def cmd_assemble(args) -> int:
     if not ff:
         print("::error::ffmpeg is needed to assemble lesson audio")
         return 1
-    parts = [stems / L.stem_rel(r, who, key) for who, key in tutor_keys(lessons_root, r)]
-    bounds, t = [], 0.0
-    for p in parts:
-        d = probe_seconds(p)
-        bounds.append({"start": round(t, 3), "end": round(t + d, 3)})
-        t += d
-    lst = out / "concat.txt"
-    lst.write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
+    import wave
+
     import mp3
+    keys = tutor_keys(lessons_root, r)
+    path = lambda k: stems / L.stem_rel(r, *k)  # noqa: E731
+    second_from = next((i for i, (who, _k) in enumerate(keys) if who == r["second"]), len(keys))
+
+    def decode(p: Path) -> bytes:
+        return subprocess.run([ff, "-nostdin", "-loglevel", "error", "-i", str(p), "-ac", "1", "-ar",
+                               str(mp3.SAMPLE_RATE), "-f", "s16le", "-"], check=True, capture_output=True).stdout
+
+    chunks, timings = join([path(k) for k in keys], second_from,
+                           [(path(q), path(a)) for q, a in break_keys(lessons_root, r)], decode, mp3.SAMPLE_RATE)
     wav = out / "audio.wav"
-    subprocess.run([ff, "-nostdin", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
-                    "-ac", "1", "-ar", str(mp3.SAMPLE_RATE), "-c:a", "pcm_s16le", str(wav)], check=True)
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(mp3.SAMPLE_RATE)
+        for c in chunks:
+            w.writeframes(c)
     mp3.encode(wav, out / "audio.mp3")
     wav.unlink()
-    lst.unlink()
-    (out / "timings.json").write_text(json.dumps(bounds, indent=1) + "\n", encoding="utf-8")
-    print(f"{args.lesson}: {len(parts)} segment(s), {t:.1f}s -> audio.mp3 + timings.json")
+    (out / "timings.json").write_text(json.dumps(timings, indent=1) + "\n", encoding="utf-8")
+    print(f"{args.lesson}: {len(keys)} segment(s), {len(timings.get('break', {}).get('beats', []))} question(s) "
+          f"read aloud, {timings['segments'][-1]['end']:.1f}s -> audio.mp3 + timings.json")
     return 0
 
 

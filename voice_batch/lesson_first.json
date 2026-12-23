@@ -1,11 +1,21 @@
 {
   "_comment": [
-    "The classes whose lesson audio is made before all others (lesson_lines.pack), in teaching order: term, then the",
-    "topic's first week in the syllabus, then grade. While one of their parts is pending, a finished Lesson audio run",
-    "starts the next one by itself. Empty the list to give every voice its turn again.",
-    "Now: Supacharge opens on 13 January 2027 with Maths only, Grades 10 to 12 (Ray, 2026-12-23: \"Yes, Maths first\")."
+    "The order in which lesson audio is made (lesson_lines.pack): the classes below one after the other, each in teaching",
+    "order (term, the topic's first week in the syllabus, grade), then everything else. Leave out \"grades\" or \"terms\" for",
+    "all of them; subject \"*\" is every subject. While one of their parts is pending, a finished Lesson audio run starts the",
+    "next one by itself. Empty the list to give every voice its turn again.",
+    "Now (Ray, 2026-12-23): \"Yes, Maths first\" for Supacharge's opening on 13 January 2027 with Grades 10 to 12, and \"let all",
+    "enabled subjects do term 1\" before terms 2 to 4 of anything."
   ],
   "first": [
-    {"subject": "maths", "grades": [10, 11, 12]}
+    {
+      "subject": "maths",
+      "grades": [10, 11, 12],
+      "terms": [1]
+    },
+    {
+      "subject": "*",
+      "terms": [1]
+    }
   ]
 }

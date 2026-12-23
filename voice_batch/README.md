@@ -320,9 +320,15 @@ budget; the next run carries on. Takes of a line that isn't done yet wait
 on the private lessons pre-release `audio-work`, one file per lesson part
 ([`ci/audio_work.py`](ci/audio_work.py)).
 
-Order: the classes in [`lesson_first.json`](lesson_first.json) go before all
-others, by term, the topic's week and grade, and take as many jobs as they
-need. While they have parts pending, a run that ended well starts the next.
+A finished lesson is one audio.mp3: the first tutor's part, the class's
+questions read aloud by the grade host and answered by the first tutor, then
+the second tutor's part (`lesson_audio.py assemble`). `timings.json` beside it
+tells the release where each segment and question sits, so the app's board
+and drawings keep time with the voices.
+
+Order: the classes in [`lesson_first.json`](lesson_first.json) one after the
+other, each by term, the topic's week and grade, then everything else. They
+take as many jobs as they need. While they have parts pending, a run that ended well starts the next.
 
 Versions: every voice job installs [`constraints.txt`](constraints.txt),
 the exact set that last worked, never the newest (torch 2.16 stopped all
