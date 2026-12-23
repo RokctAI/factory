@@ -83,7 +83,7 @@ env:
   # gives byte-identical results to voice_batch (media_parity.yml); set the
   # MEDIA_ENGINE variable to voice_batch to switch back without a code change.
   MEDIA_ENGINE: ${{ inputs.media_engine || vars.MEDIA_ENGINE || 'rokct-media' }}
-  ROKCT_MEDIA_REF: ${{ vars.ROKCT_MEDIA_REF || '530ee9ce413bf38eb21e26e60370006903f4dec9' }}
+  ROKCT_MEDIA_REF: ${{ vars.ROKCT_MEDIA_REF || '7bc12def8191a8a8d1222fa088e8ba6e99deaa13' }}
   # Voice references (voice_batch/voice_paths.py): one switch.
   VOICE_REPO: ${{ vars.VOICE_REPO || 'RokctAI/lessons' }}
   VOICE_ROOT: ${{ vars.VOICE_ROOT || 'voices' }}
