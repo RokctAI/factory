@@ -22,6 +22,9 @@ on:
       ddpm_steps:
         description: 'Diffusion steps (10; 20 when the voice sounds robotic)'
         default: '10'
+      voice_branch:
+        description: 'Branch of the voice repo that holds voices/incoming/ (another one than main for a test)'
+        default: 'main'
 
 permissions:
   contents: read
@@ -92,6 +95,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ env.VOICE_REPO }}
+          ref: ${{ inputs.voice_branch || 'main' }}
           token: ${{ secrets.MONOREPO_PAT }}
           path: .voices
           fetch-depth: 1
