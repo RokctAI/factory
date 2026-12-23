@@ -101,7 +101,10 @@ def has_files(d: Path) -> bool:
 
 def restore(todo: list[tuple[str, str]], persona: str, work: Path) -> int:
     work.mkdir(parents=True, exist_ok=True)
-    names = assets() or set()
+    names = assets()
+    if names is None:
+        print("::warning::no audio-work pre-release to read: every line starts from its first take")
+        names = set()
     got: set[str] = set()
     with tempfile.TemporaryDirectory() as tmp:
         def fetch(name: str) -> Path | None:
