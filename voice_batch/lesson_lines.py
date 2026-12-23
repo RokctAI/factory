@@ -43,12 +43,15 @@ if os.environ.get("MEDIA_ENGINE", "").strip() == "rokct-media":
     from rokct_media.speech.plan import pronounced_fields  # noqa: E402,F811
 
 VOICES_FILE = HERE / "lesson_voices.json"
+FIRST_FILE = HERE / "lesson_first.json"
 STEM_DIR = "voice"
 # Bumped when the lesson QC gate changes so that lines failed under the old
 # gate get one more try (pending_items). 2: near-miss sentences (2026-10-22).
 # 3: the ASR check folds -ize/-ise, % and run-together compounds (2026-10-23).
 # 4: up to 2 words off from round 2 (2026-12-13).
-LESSON_QC = 4
+# 5: numbers compared digit by digit, units and spelled letters fold, and the
+#    voice gets decimals and shouted words written out (2026-12-23).
+LESSON_QC = 5
 MANIFEST = "manifest.json"
 CATEGORY = "lesson"
 TURN_RE = re.compile(r"^\*\*([A-Za-z][\w ]*):\*\*\s*(.*)$")
@@ -280,6 +283,40 @@ def pending_items(items: list[dict], manifest: dict, ref_sha: str, redo: list[di
     return out
 
 
+def load_first(path: Path = FIRST_FILE) -> list[dict]:
+    """The classes to finish before all others: [{"subject", "grades"}]."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["first"]
+    except OSError:
+        return []
+
+
+def _topic_week(lessons_root: Path, subject: str, grade_part: str, term: str, topic: str) -> int:
+    """First school week of the topic in its term (syllabus "weeks"). The
+    folder's name may be a shorter one ("functions" for "Functions: Formal
+    definition, inverses, ..."); a topic the syllabus doesn't place comes
+    after the ones it does."""
+    f = curriculum_root(lessons_root) / subject / "syllabus" / f"{grade_part}.json"
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 99
+    want = set(topic.split("-"))
+    weeks = [min(t["weeks"]) for tm in data.get("terms", []) if f"term{tm.get('term')}" == term
+             for t in tm.get("topics", [])
+             if t.get("weeks") and want <= set(re.findall(r"[a-z0-9]+", str(t.get("name", "")).lower()))]
+    return min(weeks) if weeks else 99
+
+
+def first_rank(lessons_root: Path, rel: str, grade: int, first: list[dict]) -> tuple | None:
+    """Sort key of a lesson in the classes to finish first (term, week, grade),
+    None for every other lesson."""
+    subject, _s, grade_part, term, topic, _l = rel.split("/")
+    if not any(c["subject"] == subject and grade in c["grades"] for c in first):
+        return None
+    return (term, _topic_week(lessons_root, subject, grade_part, term, topic), grade)
+
+
 def words(items: list[dict]) -> int:
     return sum(len(s.split()) for it in items for s in it["render_text"])
 
@@ -291,6 +328,7 @@ def plan(lessons_root: Path, agent: Path, records_root: Path, voices: dict, pron
     import pronunciations
     pron = pronunciations.load() if pron is None else pron
     names = persona_names(agent)
+    first = load_first()
     todo, stats = [], {"lessons": 0, "disabled": 0, "blocked": 0, "errors": 0, "done": 0, "pending": 0,
                        "unvoiced": 0}
     for folder in discover(lessons_root):
@@ -323,21 +361,36 @@ def plan(lessons_root: Path, agent: Path, records_root: Path, voices: dict, pron
                                  load_redo(records_root, r, persona))
             if left:
                 stats["pending"] += 1
-                todo.append({"lesson": rel, "persona": persona, "words": words(left), "grade": r["grade"]})
+                todo.append({"lesson": rel, "persona": persona, "words": words(left), "grade": r["grade"],
+                             "first": first_rank(lessons_root, rel, r["grade"], first)})
             else:
                 stats["done"] += 1
     return todo, stats
 
 
-def pack(todo: list[dict], max_jobs: int, job_words: int) -> list[dict]:
-    """Matrix rows {persona, lessons: "a,b,..."}: one persona per job, lessons
-    packed up to job_words pending words, personas taken in turn so every
-    voice moves forward each run."""
+def pack(todo: list[dict], max_jobs: int, job_words: int, first_words: int = 1300) -> list[dict]:
+    """Matrix rows {persona, lessons: "a,b,..."}: one persona per job. The
+    classes to finish first (lesson_first.json) take the jobs they need, in
+    teaching order and about what one job gets through in a run
+    (first_words) each; the jobs left over go to the other lessons, packed up
+    to job_words, personas taken in turn so every voice moves forward."""
+    ahead = sorted((t for t in todo if t.get("first")), key=lambda t: t["first"])
+    jobs: list[dict] = []
+    open_: dict[str, dict] = {}
+    for t in ahead:
+        j = open_.get(t["persona"])
+        if j is None or j["words"] + t["words"] > first_words:
+            if len(jobs) >= max_jobs:
+                break
+            j = open_[t["persona"]] = {"persona": t["persona"], "rels": [], "words": 0, "first": True}
+            jobs.append(j)
+        j["rels"].append(t["lesson"])
+        j["words"] += t["words"]
     by_persona: dict[str, list[dict]] = {}
     for t in todo:
-        by_persona.setdefault(t["persona"], []).append(t)
+        if not t.get("first"):
+            by_persona.setdefault(t["persona"], []).append(t)
     queues = {p: list(v) for p, v in sorted(by_persona.items())}
-    jobs: list[dict] = []
     while len(jobs) < max_jobs and any(queues.values()):
         for p in list(queues):
             q = queues[p]
@@ -348,8 +401,8 @@ def pack(todo: list[dict], max_jobs: int, job_words: int) -> list[dict]:
                 t = q.pop(0)
                 batch.append(t["lesson"])
                 total += t["words"]
-            jobs.append({"persona": p, "lessons": ",".join(batch), "words": total})
-    return jobs
+            jobs.append({"persona": p, "rels": batch, "words": total})
+    return [{**{k: v for k, v in j.items() if k != "rels"}, "lessons": ",".join(j["rels"])} for j in jobs]
 
 
 def env_int(name: str, default: int) -> int:
