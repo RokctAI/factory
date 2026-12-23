@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONSTRAINTS = ROOT / "voice_batch/constraints.txt"
-JOBS = ("lesson_audio", "voice_batch", "pronunciation_audition", "ab_style", "media_parity", "radio_ads")
+JOBS = ("lesson_audio", "voice_batch", "pronunciation_audition", "ab_style", "voice_try", "media_parity", "radio_ads")
 
 
 def pins() -> dict:

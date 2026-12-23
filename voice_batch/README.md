@@ -313,12 +313,20 @@ of one `voice_family` never share a lesson (that part is skipped).
 `lessons_enabled: false` in the syllabus switches a grade or topic off.
 
 Every three hours the plan job packs pending parts into up to
-`LESSON_AUDIO_JOBS` (6) jobs of one persona, about `LESSON_AUDIO_JOB_WORDS`
+`LESSON_AUDIO_JOBS` (8) jobs of one persona, about `LESSON_AUDIO_JOB_WORDS`
 (4000) words each. A job renders with the batch render and QC above, but
 one seed per round (11, 22, 33, 44, 55), and stops cleanly at the time
 budget; the next run carries on. Takes of a line that isn't done yet wait
 on the private lessons pre-release `audio-work`, one file per lesson part
 ([`ci/audio_work.py`](ci/audio_work.py)).
+
+A new speaker: put the recording in `voices/incoming/` of the voice repo and run
+[`voice_try.yml`](../.github/workflows/voice_try.yml) with the persona and a lesson it speaks in
+([`voice_try.py`](voice_try.py)). It cleans the recording, cuts 20 to 26 seconds as the reference and reads two
+passages, all on the private lessons pre-release `voice-try-<persona>-<run>`. Only once the owner has listened and
+said yes: `ref.wav` goes to `voices/refs/`, and the persona gets its entry in `lesson_voices.json`
+(`ref_sha256` and the pitch from `try.json`) and `voice_family` in its agent voice record. The next run then starts
+its parts, first the classes in `lesson_first.json`.
 
 A finished lesson is one audio.mp3: the first tutor's part, the class's
 questions read aloud by the grade host and answered by the first tutor, then
