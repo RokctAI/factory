@@ -57,6 +57,12 @@ One event's writing is capped at 2.5 s.
 - The first band-0 text is the title: typed, big for 2 s, then a small header.
 - Text is handwritten and wrapped to the phone width; lines that would collide
   flow downward. Short labels (6 chars or fewer) keep their authored spot.
+- Maths is written on one line, so a stacked fraction keeps its meaning with brackets
+  (`(x - 3)/2`). Powers and little letters are really raised and lowered: `latex_plain` marks them
+  `x⌃2⌟` and `H⌄2⌟O`, and `write` moves them. Arrows, Greek and maths signs are drawn, not spelled
+  out. `tests/fixtures/board_plain.json` lists the cases.
+- A sign the pen can't write yet goes in `make_glyphs.py`, which writes `glyphs_futural.json` and the
+  app's `board_glyphs.dart` from one table.
 - `rect` around text (SurroundingRectangle) boxes the text where it actually landed.
   The scene's full-frame camera rect is skipped.
 - Not yet: doodle pictures (need a free-path primitive in exporter and player), and
