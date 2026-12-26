@@ -147,6 +147,12 @@ class Planning(unittest.TestCase):
             self.assertLessEqual(set(c), {"subject", "grades", "terms"})
             self.assertTrue(all(isinstance(g, int) for g in c.get("grades", []) + c.get("terms", [])))
 
+    def test_grade_10_maths_goes_before_grades_11_and_12(self):
+        first = L.load_first()
+        rank = lambda g: L.first_rank(Path("/none"), f"maths/session/grade{g}/term1/t/l", g, first)  # noqa: E731
+        self.assertLess(rank(10), min(rank(11), rank(12)))
+        self.assertEqual(rank(11)[0], rank(12)[0])
+
     def test_blocked_same_family_and_r3(self):
         agent = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, agent)

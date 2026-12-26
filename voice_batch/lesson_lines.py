@@ -51,7 +51,9 @@ STEM_DIR = "voice"
 # 4: up to 2 words off from round 2 (2026-12-13).
 # 5: numbers compared digit by digit, units and spelled letters fold, and the
 #    voice gets decimals and shouted words written out (2026-12-23).
-LESSON_QC = 5
+# 6: the voice gets every number and sign in words; ordinals, plural numbers
+#    and sound-alikes fold; three more seeds (2026-12-26).
+LESSON_QC = 6
 MANIFEST = "manifest.json"
 CATEGORY = "lesson"
 TURN_RE = re.compile(r"^\*\*([A-Za-z][\w ]*):\*\*\s*(.*)$")

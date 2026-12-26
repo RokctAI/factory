@@ -1,0 +1,108 @@
+name: Lesson audio, second listen
+
+# Hears finished lesson audio again with a bigger speech model and writes what
+# it heard differently next to each part's manifest in RokctAI/lessons
+# (voice/<persona>/recheck.json). Rejects nothing by itself; see
+# voice_batch/lesson_recheck.py. By hand only.
+#
+# PUBLIC-REPO SAFETY, as lesson_audio.yml: no pull_request trigger, no
+# artifacts, only public model weights cached, logs carry lesson paths, line
+# keys and numbers only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      classes:
+        description: 'JSON list of classes, one job each'
+        required: false
+        default: '["maths/session/grade10/term1", "maths/session/grade11/term1", "maths/session/grade12/term1"]'
+      personas:
+        description: 'Comma-separated speakers (empty = every one with a voice)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lesson-recheck
+  cancel-in-progress: false
+
+env:
+  ASR_MODEL: medium.en
+  ASR_DOWNLOAD_ROOT: /home/runner/.cache/lesson-recheck-asr
+  TEAM_ROOT: ${{ github.workspace }}/.agent/lms/team
+  MEDIA_ENGINE: rokct-media
+  ROKCT_MEDIA_REF: ${{ vars.ROKCT_MEDIA_REF || '753626c5b901f6c686025d1b8b2d5a16aa10b528' }}
+
+jobs:
+  listen:
+    name: Listen ${{ matrix.class }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        class: ${{ fromJSON(inputs.classes) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out lessons (private; text only)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/lessons
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: _lessons
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /school/scripts/CAPS/
+            /school/curriculum/CAPS/*/session/
+            /school/curriculum/CAPS/*/syllabus/*.json
+
+      - name: Check out agent team records (private; no audio)
+        uses: actions/checkout@v4
+        with:
+          repository: RokctAI/agent
+          token: ${{ secrets.MONOREPO_PAT }}
+          path: .agent
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /lms/team/tutors/CAPS/
+            /lms/team/assistants/CAPS/
+            /lms/team/voices/*.json
+            !*.wav
+            !*.m4a
+            !*.mp3
+            !*.png
+            !*.jpg
+            !*.webp
+            !*.mp4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install faster-whisper and rokct-media (core)
+        run: |
+          python -m pip install --quiet -c voice_batch/constraints.txt faster-whisper
+          python -m pip install --quiet -c voice_batch/constraints.txt "rokct-media @ git+https://github.com/RokctAI/The-Rokct-Protocol@${ROKCT_MEDIA_REF}#subdirectory=core/utils/rokct_media"
+
+      - name: Restore the speech model
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ASR_DOWNLOAD_ROOT }}
+          key: lesson-recheck-asr-faster-whisper-${{ env.ASR_MODEL }}
+
+      - name: Listen and record
+        env:
+          LESSONS_PAT: ${{ secrets.MONOREPO_PAT }}
+          CLASSES: ${{ matrix.class }}
+          PERSONAS: ${{ inputs.personas }}
+        run: |
+          python voice_batch/lesson_recheck.py --lessons-root _lessons --agent-root .agent \
+            --classes "$CLASSES" --personas "$PERSONAS" --model "$ASR_MODEL" --commit

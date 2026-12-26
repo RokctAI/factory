@@ -175,8 +175,10 @@ def render_rounds(items: list[dict], work: Path, ref: Path, scripts: Path, args,
     state_path = work / "state.json"
     first = 1
     saved = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
-    if saved and not (saved.get("text_of") == text_of and saved.get("rounds") == [list(r) for r in rounds]):
+    was = saved.get("rounds") or []
+    if saved and not (saved.get("text_of") == text_of and [list(r) for r in rounds][:len(was)] == was):
         # The lines changed since that run: its takes are for other text.
+        # (Rounds added at the end only give it more tries.)
         shutil.rmtree(work / "takes", ignore_errors=True)
         index_path.unlink(missing_ok=True)
         state_path.unlink()

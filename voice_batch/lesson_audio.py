@@ -43,7 +43,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lesson_lines as L  # noqa: E402
 
-LESSON_SEED_ROUNDS = ([11], [22], [33], [44], [55])
+# Eight, not five, since 2026-12-26: a part was given up for good over one
+# sentence of its 16, and a further round only reads the sentences still missing.
+LESSON_SEED_ROUNDS = ([11], [22], [33], [44], [55], [66], [77], [88])
 # A lesson part is a paragraph of ~16 sentences; one sentence the ASR never
 # heard word-exact in five seeds used to fail the whole part (85% of tutor
 # parts by 2026-10-22, mostly subject words misheard: "formulae" as
