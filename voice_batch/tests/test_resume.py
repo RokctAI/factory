@@ -122,6 +122,39 @@ class RenderRoundsBudget(unittest.TestCase):
             self.assertEqual([(r["id"], r["status"]) for r in out], [("a", "pass"), ("b", "remaining")])
 
 
+class AddedRounds(unittest.TestCase):
+    def go(self, was):
+        """Resume a run saved after round 1 under the seed rounds `was`; the
+        seeds rendered now, and whether its first take was kept."""
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            (work / "takes").mkdir()
+            (work / "takes/old.wav").write_text("x")
+            (work / "state.json").write_text(json.dumps({"text_of": {"a#1": "One."}, "rounds": was, "next_round": 2,
+                                                         "pending": ["a#1"], "history": {}, "results": []}))
+            seeds = []
+
+            def fake_run(cmd, check):
+                if Path(cmd[1]).name == "render_takes.py":
+                    seeds.extend(j["seed"] for j in json.loads((work / "jobs.json").read_text()))
+                else:
+                    (work / "results.json").write_text(json.dumps([
+                        {"id": "a", "status": "fail", "seeds_tried": [], "lacking": [{"key": "a#1"}]}]))
+
+            args = types.SimpleNamespace(model_path="m", asr_model="small.en", f0_target=102.0, f0_tolerance=8.0,
+                                         language="en", pace_wpm=149, pace_tolerance=15,
+                                         seed_rounds=([11], [22], [33]))
+            with mock.patch.object(run.subprocess, "run", fake_run):
+                run.render_rounds([{"id": "a", "render_text": ["One."]}], work, Path("r"), Path("s"), args, "t")
+            return seeds, (work / "takes/old.wav").exists()
+
+    def test_a_run_saved_before_rounds_were_added_goes_on(self):
+        self.assertEqual(self.go([[11], [22]]), ([22, 33], True))
+
+    def test_other_seeds_start_over(self):
+        self.assertEqual(self.go([[12], [22]]), ([11, 22, 33], False))
+
+
 class RoundHistory(unittest.TestCase):
     def test_every_round_failing_gates_are_recorded(self):
         with tempfile.TemporaryDirectory() as d:

@@ -163,7 +163,7 @@ class Git:
 
 
 ALLOWED = re.compile(r"^school/curriculum/CAPS/[a-z_]+/session/[^/]+/[^/]+/[^/]+/[^/]+/"
-                     r"(voice/(tutor|assistant)_\d{3}/(manifest|qc_failed)\.json|animations\.export\.json)$")
+                     r"(voice/(tutor|assistant)_\d{3}/(manifest|qc_failed|recheck)\.json|animations\.export\.json)$")
 
 
 def commit_push(lessons_root: Path, paths: list[str], message: str) -> bool:

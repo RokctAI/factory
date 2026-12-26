@@ -5,12 +5,17 @@
     "all of them; subject \"*\" is every subject. While one of their parts is pending, a finished Lesson audio run starts the",
     "next one by itself. Empty the list to give every voice its turn again.",
     "Now (Ray, 2026-12-23): \"Yes, Maths first\" for Supacharge's opening on 13 January 2027 with Grades 10 to 12, and \"let all",
-    "enabled subjects do term 1\" before terms 2 to 4 of anything."
+    "enabled subjects do term 1\" before terms 2 to 4 of anything. Of the three, Grade 10 goes first (Ray, 2026-12-26)."
   ],
   "first": [
     {
       "subject": "maths",
-      "grades": [10, 11, 12],
+      "grades": [10],
+      "terms": [1]
+    },
+    {
+      "subject": "maths",
+      "grades": [11, 12],
       "terms": [1]
     },
     {
