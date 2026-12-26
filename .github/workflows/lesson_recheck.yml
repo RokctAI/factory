@@ -33,7 +33,7 @@ env:
   ASR_DOWNLOAD_ROOT: /home/runner/.cache/lesson-recheck-asr
   TEAM_ROOT: ${{ github.workspace }}/.agent/lms/team
   MEDIA_ENGINE: rokct-media
-  ROKCT_MEDIA_REF: ${{ vars.ROKCT_MEDIA_REF || '753626c5b901f6c686025d1b8b2d5a16aa10b528' }}
+  ROKCT_MEDIA_REF: ${{ vars.ROKCT_MEDIA_REF || '87a06a63987798d5588f79637a00df9106d001a7' }}
 
 jobs:
   listen:
