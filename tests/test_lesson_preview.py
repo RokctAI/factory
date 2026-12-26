@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lesson_preview"))
 import lesson_preview as LP  # noqa: E402
+import board_layout as BL  # noqa: E402
 import reel_preview as RP  # noqa: E402
 
 ANIM = {
@@ -36,14 +37,28 @@ ANIM = {
 def test_latex_plain():
     assert LP.latex_plain(r"\sin 35^\circ = \frac{h}{20}") == "sin 35° = h/20"
     assert LP.latex_plain(r"h = 11{,}47 \text{ m}") == "h = 11,47 m"
-    assert LP.latex_plain(r"\sqrt{0{,}64 + 25}") == "sqrt(0,64 + 25)"
-    assert LP.latex_plain("x² − 5x ← mark") == "x^2 - 5x <- mark"
+    assert LP.latex_plain(r"\sqrt{0{,}64 + 25}") == "√(0,64 + 25)"
+    assert LP.latex_plain("x² − 5x ← mark") == "x⌃2⌟ - 5x ← mark"
 
 
-def test_fractions_and_powers_keep_their_meaning_on_one_line():
-    """The stack and the raised digits are gone on a one-line board, so brackets and ^ must say the same."""
+def test_maths_keeps_its_meaning_on_one_line():
+    """The stack is gone on a one-line board, so brackets must say the same; no Tex command is left as a word."""
     for tex, plain in json.loads((Path(__file__).parent / "fixtures" / "board_plain.json").read_text("utf-8")):
         assert LP.latex_plain(tex) == plain, tex
+        assert all(ch in BL.GLYPHS or ch in " \u2003\u00a0°⌃⌄⌟" for ch in plain), tex
+
+
+def test_a_power_is_raised_and_the_title_is_typed():
+    lay = BL.Layout()
+    strokes, _ = lay.write("x⌃2⌟", 0, 100, 30, BL.CHALK)
+    top = lambda s: min(y for _, y in s.pts)
+    assert top(strokes[-1]) < top(strokes[0]) - 8
+    assert BL.typed("y = ax⌃2⌟ + 3⌃x+1⌟, CO⌄2⌟") == "y = ax² + 3^(x+1), CO₂"
+
+
+def test_a_wide_gap_never_starts_a_line():
+    for line in BL.wrap("4 × 35 = 140 \u2003 6 × 45 = 270", 26, 200):
+        assert not line.startswith(BL.GAP)
 
 
 def test_every_event_starts_on_its_own_time_and_is_capped():

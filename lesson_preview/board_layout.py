@@ -82,6 +82,32 @@ WALK = walk()
 
 _FN = r"\\(?:sin|cos|tan|log|ln|lim)(?![a-zA-Z])"
 _WORD = re.compile("\x01[^\x02]*\x02")  # \text{...}: words, not letters multiplied
+_GROUP = re.compile("[⌃⌄][^⌟]*⌟")       # raised or lowered writing
+_BEFORE = re.compile("[0-9a-zA-Z)⌟]$")
+_AFTER = re.compile(r"[0-9a-zA-Z(⌃]|\\(?:sqrt|pi|theta|sin|cos|tan|log|left|[dt]?frac)(?![a-zA-Z])")
+
+GAP = "\u2003"  # \quad: a wide space
+# Tex commands with a sign of their own; any other command keeps its name.
+_SIGNS = {
+    "times": "×", "div": "÷", "cdot": "·", "pm": "±", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠",
+    "ne": "≠", "approx": "≈", "sim": "~", "equiv": "≡", "cong": "≅", "propto": "∝", "infty": "∞", "in": "∈",
+    "subset": "⊂", "cup": "∪", "angle": "∠", "triangle": "△", "square": "□", "parallel": "∥", "perp": "⊥",
+    "therefore": "∴", "checkmark": "✓", "ell": "ℓ", "pounds": "£", "mid": "|", "circ": "°", "textdegree": "°",
+    "degree": "°", "to": "→", "rightarrow": "→", "leftarrow": "←", "leftrightarrow": "↔", "Rightarrow": "⇒",
+    "implies": "⇒", "Leftrightarrow": "⇔", "iff": "⇔", "rightleftharpoons": "⇌", "uparrow": "↑", "downarrow": "↓",
+    "ldots": "...", "dots": "...", "cdots": "...", "quad": GAP, "qquad": GAP, "hfill": GAP, "left": "", "right": "",
+    "o": "o\u0338", "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε",
+    "theta": "θ", "lambda": "λ", "mu": "μ", "nu": "ν", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ",
+    "phi": "φ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Sigma": "Σ", "sum": "Σ", "Phi": "Φ", "Omega": "Ω",
+}
+_ACCENTS = {"hat": "\u0302", "bar": "\u0304", "dot": "\u0307", "underline": "\u0332"}
+_TYPED = [
+    ("−", "-"), ("—", "-"), ("–", "-"), ("“", '"'), ("”", '"'), ("‘", "'"), ("’", "'"), ("->", "→"), ("<-", "←"),
+    ("<=", "≤"), (">=", "≥"), ("!=", "≠"), ("¹", "⌃1⌟"), ("²", "⌃2⌟"), ("³", "⌃3⌟"), ("₁", "⌄1⌟"), ("₂", "⌄2⌟"),
+    ("₃", "⌄3⌟"), ("₄", "⌄4⌟"), ("é", "e\u0301"), ("ö", "o\u0308"), ("ü", "u\u0308"), ("ñ", "n\u0303"),
+    ("ø", "o\u0338"), ("Ø", "O\u0338"), ("Ż", "Z\u0307"),
+]
+_PARTS = {"¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅙": "1/6"}
 
 
 def _needs_brackets(x: str, below: bool) -> bool:
@@ -89,11 +115,10 @@ def _needs_brackets(x: str, below: bool) -> bool:
     always does; below the line so do a product and a minus sign."""
     if re.search(r"\s[+\-−]\s", " ".join(_WORD.findall(x))):
         return True
-    x = _WORD.sub("\x01", x).replace("\\,", "").strip()
-    flat = x
+    flat = _GROUP.sub("", _WORD.sub("\x01", x)).replace("\\,", "").strip()
     for _ in range(4):
         flat = re.sub(r"\([^()]*\)", "()", flat)
-    if "/" in flat or re.search(r"[^\s^][ ]*(?:[+\-−]|\\pm(?![a-zA-Z]))", flat):
+    if "/" in flat or re.search(r"[^ ][ ]*(?:[+\-−]|\\pm(?![a-zA-Z]))", flat):
         return True
     if not below:
         return False
@@ -112,52 +137,104 @@ def _fraction(m: re.Match) -> str:
     if re.search(r"[0-9]$", before) and re.fullmatch(r"[0-9]+/[0-9]+", out):  # 2 1/2
         return " " + out
     if re.search(r"\\div\s*$", before) or re.match(r"\s*\\div(?![a-zA-Z])", after):
-        return f" ({out})"  # 12 / (1/2), not 12 / 1/2
+        return f" ({out})"  # 12 ÷ (1/2), not 12 ÷ 1/2
     command = re.search(r"\\[a-zA-Z]+$", before)
-    if (not command and re.search(r"[0-9a-zA-Z)^]$", before)) or re.match(
-            r"[0-9a-zA-Z(^]|\\(?:sqrt|pi|theta|sin|cos|tan|log|left|[dt]?frac)(?![a-zA-Z])", after):
+    if (not command and _BEFORE.search(before)) or _AFTER.match(after):
         out = f"({out})"  # (1/3)x, not 1/3x
     return " " + out if command else out
 
 
-def _power(m: re.Match) -> str:
-    x = m[1].replace("\\,", "").strip()
-    if x in ("th", "st", "nd", "rd"):
-        return x
-    return f"^{x}" if re.fullmatch("[+\\-−]?[0-9a-zA-Z]*[+\\-−]?|\\*|\x01[^\x02]*\x02", x) else f"^({x})"
+def _root(m: re.Match) -> str:
+    x = m[1].strip()
+    return f"√{x}" if re.fullmatch(r"[0-9,]+|[a-zA-Z]", x) and not _AFTER.match(m.string[m.end():]) else f"√({x})"
+
+
+def _accent(m: re.Match) -> str:
+    """One hat sits over the middle letter (the angle at C in ACB); a line runs under every one."""
+    mark, x, mid = _ACCENTS[m[1]], m[2], len(m[2]) // 2
+    return "".join(c + mark for c in x) if m[1] == "underline" else x[:mid + 1] + mark + x[mid + 1:]
+
+
+def _group(mark: str, x: str) -> str:
+    """Raised (⌃) or lowered (⌄) writing, up to ⌟. One piece: a line never breaks inside it."""
+    x = re.sub("[⌃⌄⌟]", "", x.replace("\\,", "")).strip()
+    x = re.sub(r"\s*([+\-−=])\s*", r"\1", x)
+    return mark + re.sub(r"\s+", "\u00a0", x) + "⌟" if x else ""
 
 
 def latex_plain(s: str) -> str:
-    """Tex/MathTex source -> plain board text (single-line handwriting)."""
-    s = s.replace("$", "").replace("{,}", ",")
-    s = re.sub(r"\\text\{([^}]*)\}", "\x01\\1\x02", s)
-    s = s.replace("^{\\circ}", "°").replace("^\\circ", "°")
+    """Tex/MathTex source -> board text: one line of handwriting, where ⌃2⌟ is a raised 2 and ⌄2⌟ a lowered 2."""
+    s = re.sub(r"(-?)\\\\\s*(?![;,.])", lambda m: m[1] or " ", s).replace("\\\\", "")  # a new line in the scene
+    s = s.replace("\\$", "\x03").replace("\\{", "\x04").replace("\\}", "\x05")
+    s = re.sub(r"(\\[a-zA-Z]+)\$", r"\1{}", s)  # $\mu$m: the command ends at the $
+    s = re.sub(r"\\([%&#])", r"\1", s).replace("$", "").replace("{,}", ",")
+    s = re.sub(r"\\([\"'~])\{?([a-zA-Z])\}?", lambda m: m[2] + {'"': "\u0308", "'": "\u0301", "~": "\u0303"}[m[1]], s)
+    s = re.sub(r"\\(?:text|textbf|textit)\{([^}]*)\}", "\x01\\1\x02", s)
+    s = re.sub(r"\\_([a-zA-Z0-9]+)", r"_{\1}", s)
+    s = re.sub(r"\^(?:\{\\circ\}|\\circ(?![a-zA-Z]))", "°", s)
+    # x^2 and x_1 without braces
+    s = re.sub(r"([\^_])((?:[+\-−]?[0-9]+)|[a-zA-Z*+\-−]|\\(?!text|frac|dfrac|tfrac|math)[a-zA-Z]+|\x01[^\x02]*\x02)", r"\1{\2}", s)
     for _ in range(6):
-        s = re.sub(r"\^\{([^{}]*)\}", _power, s)
-        s = re.sub(r"_\{([^{}]*)\}", r"_\1", s)
+        s = re.sub(r"\\mathbb\{([^{}]*)\}", r"\1", s)
         s = re.sub(r"\\(?:mathrm|mathbf)\{([^{}]*)\}", "\x01\\1\x02", s)
-        s = re.sub(r"\\sqrt\{([^{}]*)\}", r"sqrt(\1)", s)
+        s = re.sub(r"\\(hat|bar|dot|underline)\{([0-9a-zA-Z]+)\}", _accent, s)
+        s = re.sub(r"\\underbrace\{([^{}]*)\}_\{([^{}]*)\}", r"\1 (\2)", s)
+        s = re.sub(r"\\xrightarrow\{([^{}]*)\}", r"(\1) →", s)
+        s = re.sub(r"\\sqrt\[([^\]]*)\]", lambda m: _group("⌃", m[1]) + "\\sqrt", s)
+        s = re.sub(r"\^\{([^{}]*)\}", lambda m: _group("⌃", m[1]), s)
+        s = re.sub(r"_\{([^{}]*)\}", lambda m: _group("⌄", m[1]), s)
+        s = re.sub(r"\\sqrt\{([^{}]*)\}", _root, s)
         s = re.sub(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", _fraction, s)
-    s = s.replace("\x01", "").replace("\x02", "")
-    for k, v in [(r"\times", "x"), (r"\div", "/"), (r"\theta", "theta"), (r"\pi", "pi"), (r"\cdot", "."),
-                 (r"\quad", "   "), (r"\;", " "), (r"\,", " "), (r"\!", ""), (r"\leq", "<="), (r"\geq", ">="),
-                 (r"\neq", "!="), (r"\approx", "~"), (r"\pm", "+/-"), (r"\left", ""), (r"\right", "")]:
+    s = re.sub("(\\\\[a-zA-Z]+)\x01", r"\1{}", s).replace("\x01", "").replace("\x02", "")
+    s = re.sub(r"(?<=[0-9a-zA-Z)⌟])(" + _FN + ")", r" \1", s)  # 50 sin 40°
+    s = re.sub("(" + _FN + r"(?:[⌃⌄][^⌟]*⌟)?)(?=[0-9a-zA-Z\\√])", r"\1 ", s)
+    s = re.sub(r"\\([a-zA-Z]+)", lambda m: _SIGNS.get(m[1], m[1]), s)
+    s = s.replace("\\;", " ").replace("\\,", " ").replace("\\:", " ").replace("\\!", "").replace("\\ ", " ")
+    s = re.sub("[{}^_\\\\]", "", s)
+    s = re.sub("-{2,}", "-", s.replace("...", "\x06")).replace("\x06", "...")
+    s = re.sub("([0-9]?)([¼½¾⅓⅔⅙])", lambda m: (m[1] + " " if m[1] else "") + _PARTS[m[2]], s)
+    for k, v in _TYPED:
         s = s.replace(k, v)
-    s = re.sub(r"\\([a-zA-Z]+)", r"\1", s)
-    s = s.replace("{", "").replace("}", "").replace("_", "")
-    s = re.sub(r"\^(?=[+\-−](?![0-9a-zA-Z(])|\*)", "", s)  # a charge or a star, not a power
-    for k, v in [("−", "-"), ("²", "^2"), ("³", "^3"), ("←", "<-"), ("→", "->"), ("≤", "<="), ("≥", ">="),
-                 ("≠", "!="), ("×", "x"), ("√", "sqrt"), ("“", '"'), ("”", '"'), ("‘", "'"), ("’", "'"),
-                 ("—", "-"), ("–", "-")]:
-        s = s.replace(k, v)
-    return re.sub(r"\s+", " ", s).strip()
+    s = s.replace("\x03", "$").replace("\x04", "{").replace("\x05", "}")
+    s = re.sub(f"[ \\t\\n]*{GAP}[ \\t\\n{GAP}]*", f" {GAP} ", s)
+    return re.sub(f"^[ {GAP}]+|[ {GAP}]+$", "", re.sub(r"[ \t\n]+", " ", s))
+
+
+def plain_length(s: str) -> int:
+    """How long the line reads, for its size and for telling a label from a line."""
+    return len(re.sub("[⌄⌟\u0300-\u036f]", "", s))
+
+
+def typed(s: str) -> str:
+    """The title is typed, not handwritten: raised and lowered digits as Unicode has them."""
+    up, down = dict(zip("0123456789+-=()n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ")), dict(zip("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎"))
+
+    def group(m):
+        signs = up if m[1] == "⌃" else down
+        if all(c in signs for c in m[2]):
+            return "".join(signs[c] for c in m[2])
+        return ("^" if m[1] == "⌃" else "") + (m[2] if len(m[2]) == 1 or m[1] == "⌄" else f"({m[2]})")
+
+    return re.sub("([⌃⌄])([^⌟]*)⌟", group, s).replace(GAP, " ").replace("  ", " ").strip()
+
+
+RAISED, UP_F, DOWN_F = .62, .44, .16  # raised and lowered writing: its size, and how far it moves
 
 
 def text_width(s: str, h: float) -> float:
-    w = 0.0
+    w, full = 0.0, h
     for ch in s:
-        if ch == " ":
+        if ch in "⌃⌄":
+            h = full * RAISED
+        elif ch == "⌟":
+            h = full
+            w += h * .06
+        elif "\u0300" <= ch <= "\u036f":
+            continue
+        elif ch in " \u00a0":
             w += h * .42
+        elif ch == GAP:
+            w += h * .5
         elif ch == "°":
             w += h * .38
         else:
@@ -169,10 +246,10 @@ def text_width(s: str, h: float) -> float:
 def wrap(s: str, h: float, maxw: float) -> list[str]:
     lines, cur = [], ""
     for word in s.split(" "):
-        n = (cur + " " + word).strip()
+        n = f"{cur} {word}" if cur else word
         if cur and text_width(n, h) > maxw:
             lines.append(cur)
-            cur = word
+            cur = "" if word == GAP else word  # no gap at the start of a line
         else:
             cur = n
     return lines + [cur] if cur else lines
@@ -241,9 +318,21 @@ class Layout:
     def write(self, s, x, y, h, color, width=2.2, band=0):
         rng, out, cx = self.rng, [], x
         drift = rng.uniform(-.02, .02)
+        full, line_y, last, tall = h, y, x, False
         for ch in s:
-            if ch == " ":
-                cx += h * .42
+            if ch in "⌃⌄":
+                h, y = full * RAISED, line_y + (-UP_F if ch == "⌃" else DOWN_F) * full
+                continue
+            if ch == "⌟":
+                h, y, cx = full, line_y, cx + full * .06
+                continue
+            if ch in " \u00a0" or ch == GAP:
+                cx += h * (.5 if ch == GAP else .42)
+                continue
+            if "\u0300" <= ch <= "\u036f":  # an accent, over (or under) the letter just written
+                lift = 25 if tall and ch < "\u0320" else 0
+                for st in GLYPHS[ch]["strokes"]:
+                    out.append(Stroke(densify([(last + (px + (py - 25) * .1) * h / 100, y - (py + lift) * h / 100) for px, py in st]), color, width, "w", band))
                 continue
             if ch == "°":
                 r = h * .13
@@ -258,6 +347,7 @@ class Layout:
             rot = math.radians(rng.uniform(-3, 3))
             sl = .1 + rng.uniform(-.04, .04)
             by = y + (cx - x) * drift + rng.uniform(-.8, .8)
+            last, tall = cx + (g["max"] - g["min"]) * k / 2, ch in "bdfhklt" or not "a" <= ch <= "z"
             for st in g["strokes"]:
                 pts = []
                 for px, py in st:
@@ -290,7 +380,8 @@ class Layout:
 
     def size_for(self, txt: str, maxw: float) -> float:
         """Big when the line is short (looks zoomed in); shrink to fit."""
-        h = 30.0 if len(txt) <= 12 else 26.0 if len(txt) <= 24 else 22.0
+        n = plain_length(txt)
+        h = 30.0 if n <= 12 else 26.0 if n <= 24 else 22.0
         while h > 14 and len(wrap(txt, h, maxw)) > (3 if h > 24 else 2):
             h -= 1
         return h
@@ -338,10 +429,10 @@ class Layout:
         yn, xn = float(pos.get("y", 0)), float(pos.get("x", 0))
         band = math.floor(yn)
         if self.title is None and band == 0:
-            self.title = (txt, t)  # typed: big in the middle, then a small header
+            self.title = (typed(txt), t)  # typed: big in the middle, then a small header
             return []
         bx, _ = self.band_origin(band)
-        if len(txt) <= 6:  # a label beside a drawing keeps its authored spot
+        if plain_length(txt) <= 6:  # a label beside a drawing keeps its authored spot
             _, wy = self.geo(xn, yn)
             st, _ = self.write(txt, bx + max(MARGIN, xn * self.W - text_width(txt, 20) / 2), wy + 8, 20, PINK, band=band)
             return st
