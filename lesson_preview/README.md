@@ -57,6 +57,8 @@ One event's writing is capped at 2.5 s.
 - The first band-0 text is the title: typed, big for 2 s, then a small header.
 - Text is handwritten and wrapped to the phone width; lines that would collide
   flow downward. Short labels (6 chars or fewer) keep their authored spot.
+- Maths is written on one line, so a stacked fraction keeps its meaning with brackets
+  (`(x - 3)/2`) and a power keeps its `^` (`10^4`). `tests/fixtures/board_plain.json` lists the cases.
 - `rect` around text (SurroundingRectangle) boxes the text where it actually landed.
   The scene's full-frame camera rect is skipped.
 - Not yet: doodle pictures (need a free-path primitive in exporter and player), and

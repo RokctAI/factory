@@ -11,6 +11,7 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
+import json
 import sys
 from pathlib import Path
 
@@ -37,6 +38,12 @@ def test_latex_plain():
     assert LP.latex_plain(r"h = 11{,}47 \text{ m}") == "h = 11,47 m"
     assert LP.latex_plain(r"\sqrt{0{,}64 + 25}") == "sqrt(0,64 + 25)"
     assert LP.latex_plain("x² − 5x ← mark") == "x^2 - 5x <- mark"
+
+
+def test_fractions_and_powers_keep_their_meaning_on_one_line():
+    """The stack and the raised digits are gone on a one-line board, so brackets and ^ must say the same."""
+    for tex, plain in json.loads((Path(__file__).parent / "fixtures" / "board_plain.json").read_text("utf-8")):
+        assert LP.latex_plain(tex) == plain, tex
 
 
 def test_every_event_starts_on_its_own_time_and_is_capped():

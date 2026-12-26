@@ -80,21 +80,72 @@ def walk(n: int = 64, seed: int = 11) -> list[tuple[int, int]]:
 WALK = walk()
 
 
+_FN = r"\\(?:sin|cos|tan|log|ln|lim)(?![a-zA-Z])"
+_WORD = re.compile("\x01[^\x02]*\x02")  # \text{...}: words, not letters multiplied
+
+
+def _needs_brackets(x: str, below: bool) -> bool:
+    """Would `x` read wrongly beside a one-line "/"? A sum or another fraction
+    always does; below the line so do a product and a minus sign."""
+    if re.search(r"\s[+\-−]\s", " ".join(_WORD.findall(x))):
+        return True
+    x = _WORD.sub("\x01", x).replace("\\,", "").strip()
+    flat = x
+    for _ in range(4):
+        flat = re.sub(r"\([^()]*\)", "()", flat)
+    if "/" in flat or re.search(r"[^\s^][ ]*(?:[+\-−]|\\pm(?![a-zA-Z]))", flat):
+        return True
+    if not below:
+        return False
+    if re.match(r"[+\-−]", flat):
+        return True
+    flat = re.sub(_FN, "F ", flat)
+    return bool(re.search(r"\\(?:times|cdot|div)(?![a-zA-Z])|[0-9)][ ]*[a-zA-Z(\\\x01]|[a-z][ ]*[a-z\\]"
+                          r"|(?<![a-zA-Z])[a-ei-zA-Z]\(|\\[a-zA-Z]+[ ]*[a-zA-Z0-9(\\]", flat))
+
+
+def _fraction(m: re.Match) -> str:
+    """A stacked fraction on one line: brackets wherever the stack kept things together."""
+    top, low = m[1].strip(), m[2].strip()
+    before, after = m.string[:m.start()], m.string[m.end():]
+    out = (f"({top})" if _needs_brackets(top, False) else top) + "/" + (f"({low})" if _needs_brackets(low, True) else low)
+    if re.search(r"[0-9]$", before) and re.fullmatch(r"[0-9]+/[0-9]+", out):  # 2 1/2
+        return " " + out
+    if re.search(r"\\div\s*$", before) or re.match(r"\s*\\div(?![a-zA-Z])", after):
+        return f" ({out})"  # 12 / (1/2), not 12 / 1/2
+    command = re.search(r"\\[a-zA-Z]+$", before)
+    if (not command and re.search(r"[0-9a-zA-Z)^]$", before)) or re.match(
+            r"[0-9a-zA-Z(^]|\\(?:sqrt|pi|theta|sin|cos|tan|log|left|[dt]?frac)(?![a-zA-Z])", after):
+        out = f"({out})"  # (1/3)x, not 1/3x
+    return " " + out if command else out
+
+
+def _power(m: re.Match) -> str:
+    x = m[1].replace("\\,", "").strip()
+    if x in ("th", "st", "nd", "rd"):
+        return x
+    return f"^{x}" if re.fullmatch("[+\\-−]?[0-9a-zA-Z]*[+\\-−]?|\\*|\x01[^\x02]*\x02", x) else f"^({x})"
+
+
 def latex_plain(s: str) -> str:
     """Tex/MathTex source -> plain board text (single-line handwriting)."""
     s = s.replace("$", "").replace("{,}", ",")
-    s = re.sub(r"\\text\{([^}]*)\}", r"\1", s)
-    for _ in range(3):
-        s = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"\1/\2", s)
+    s = re.sub(r"\\text\{([^}]*)\}", "\x01\\1\x02", s)
+    s = s.replace("^{\\circ}", "°").replace("^\\circ", "°")
+    for _ in range(6):
+        s = re.sub(r"\^\{([^{}]*)\}", _power, s)
+        s = re.sub(r"_\{([^{}]*)\}", r"_\1", s)
+        s = re.sub(r"\\(?:mathrm|mathbf)\{([^{}]*)\}", "\x01\\1\x02", s)
         s = re.sub(r"\\sqrt\{([^{}]*)\}", r"sqrt(\1)", s)
-    s = s.replace("^\\circ", "°").replace("^{-1}", "^-1")
+        s = re.sub(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", _fraction, s)
+    s = s.replace("\x01", "").replace("\x02", "")
     for k, v in [(r"\times", "x"), (r"\div", "/"), (r"\theta", "theta"), (r"\pi", "pi"), (r"\cdot", "."),
                  (r"\quad", "   "), (r"\;", " "), (r"\,", " "), (r"\!", ""), (r"\leq", "<="), (r"\geq", ">="),
                  (r"\neq", "!="), (r"\approx", "~"), (r"\pm", "+/-"), (r"\left", ""), (r"\right", "")]:
         s = s.replace(k, v)
     s = re.sub(r"\\([a-zA-Z]+)", r"\1", s)
     s = s.replace("{", "").replace("}", "").replace("_", "")
-    s = re.sub(r"\^(?!-1|2|3)", "", s)
+    s = re.sub(r"\^(?=[+\-−](?![0-9a-zA-Z(])|\*)", "", s)  # a charge or a star, not a power
     for k, v in [("−", "-"), ("²", "^2"), ("³", "^3"), ("←", "<-"), ("→", "->"), ("≤", "<="), ("≥", ">="),
                  ("≠", "!="), ("×", "x"), ("√", "sqrt"), ("“", '"'), ("”", '"'), ("‘", "'"), ("’", "'"),
                  ("—", "-"), ("–", "-")]:
