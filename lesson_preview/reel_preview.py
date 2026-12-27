@@ -67,7 +67,7 @@ def build(brief: dict) -> tuple[B.Board, float]:
             h -= 1
         strokes = []
         last = i == len(lines) - 1
-        main, _, note = txt.partition("<-")
+        main, _, note = txt.partition("←")
         main, note = main.strip(), note.strip()
         colour = B.GREEN if last else B.BLUE if main.lower().startswith("check") else B.CHALK
         nh = max(14, h * .7)

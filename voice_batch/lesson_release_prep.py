@@ -63,9 +63,13 @@ def align_export(lessons_root: Path, folder: Path, audio: Path, audio_seconds: f
         return False  # stale: the release exports the current scene itself
     anim.pop("source_sha256", None)
     rel, lm, _ar = L._import_release(lessons_root)
-    segments = lm.split_script_into_segments((folder / "script.md").read_text(encoding="utf-8"))
-    _bounds, spoken = rel.load_timings(audio, len(segments))
-    lm.align_animations(anim, folder / "animations.json", audio_seconds, spoken)
+    script = (folder / "script.md").read_text(encoding="utf-8")
+    segments = lm.split_script_into_segments(script)
+    bounds, spoken = rel.load_timings(audio, len(segments))
+    bounds = bounds or rel.apportion_bounds(segments, audio_seconds)
+    # Each line is written as the voice says it.
+    lm.align_animations(anim, folder / "animations.json", audio_seconds, spoken,
+                        lm.speech_of(script, segments, bounds, audio))
     return True
 
 
