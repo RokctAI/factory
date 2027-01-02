@@ -100,6 +100,15 @@ class Planning(unittest.TestCase):
                                {"id": items[2]["id"], **base, **asr, "qc": L.LESSON_QC}]}  # failed under this QC
         self.assertEqual([it["key"] for it in L.pending_items(items, manifest, "R")], ["intro"])
 
+    def test_under_qc_6_only_a_part_refused_as_a_whole_retries(self):
+        asr = {"failing": {"asr": {}}}
+        whole = {"qc": 6, "rounds": [{"status": "incomplete", **asr}, {"status": "fail", **asr}]}
+        lacking = {"qc": 6, "rounds": [{"status": "fail", **asr}, {"status": "incomplete", **asr}]}
+        self.assertTrue(L.retry_failed(whole))
+        self.assertFalse(L.retry_failed(lacking))  # the same seeds miss the same sentence
+        self.assertTrue(L.retry_failed({**lacking, "qc": 5}))
+        self.assertFalse(L.retry_failed({**whole, "qc": L.LESSON_QC}))
+
     def test_pack_one_persona_per_job_round_robin(self):
         todo = ([{"persona": "assistant_005", "lesson": f"a{i}", "words": 300} for i in range(5)]
                 + [{"persona": "tutor_001", "lesson": f"t{i}", "words": 2500} for i in range(3)])

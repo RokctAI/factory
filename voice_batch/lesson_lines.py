@@ -53,7 +53,9 @@ STEM_DIR = "voice"
 #    voice gets decimals and shouted words written out (2026-12-23).
 # 6: the voice gets every number and sign in words; ordinals, plural numbers
 #    and sound-alikes fold; three more seeds (2026-12-26).
-LESSON_QC = 6
+# 7: a finished part that was refused as a whole is heard again, sentence by
+#    sentence (2027-01-02). Changes nothing for a part that lacks a sentence.
+LESSON_QC = 7
 MANIFEST = "manifest.json"
 CATEGORY = "lesson"
 TURN_RE = re.compile(r"^\*\*([A-Za-z][\w ]*):\*\*\s*(.*)$")
@@ -257,10 +259,14 @@ def redo_shift(redo: list[dict], key: str) -> int:
 def retry_failed(entry: dict) -> bool:
     """A failed line whose last round failed only the ASR check, under a QC
     older than LESSON_QC. Seeds are fixed, so a line that failed on voice
-    match or pitch would fail the same way again: only ASR misses retry."""
+    match or pitch would fail the same way again: only ASR misses retry, and
+    under QC 6 only a part whose sentences were all there (see QC 7)."""
     rounds = entry.get("rounds") or [{}]
     failing = set((rounds[-1].get("failing") or {}).keys())
-    return entry.get("qc", 1) < LESSON_QC and bool(failing) and failing <= {"asr"}
+    qc = entry.get("qc", 1)
+    if qc == 6 and rounds[-1].get("status") != "fail":
+        return False
+    return qc < LESSON_QC and bool(failing) and failing <= {"asr"}
 
 
 def pending_items(items: list[dict], manifest: dict, ref_sha: str, redo: list[dict] = ()) -> list[dict]:
