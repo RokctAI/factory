@@ -1,25 +1,20 @@
 name: Face pack
 
-# Team members' talking-face pictures for the app (no video): per member one
-# shared set of mouth pictures, a base picture and eye pictures, plus a small
-# timing file per greeting / sign-off (tutors) or intro / sign-off / handover
-# line (hosts). The app shows these full screen while the line's audio plays.
-# Code: talking_head/ (still-head LivePortrait, MuseTalk lips, Real-ESRGAN mouth
-# sharpening, face_pack.py, pack_persona.py, plan_faces.py). CPU only.
+# Team members' moving faces for the app: per member the still portrait and, for
+# each greeting / sign-off (tutors) or intro / sign-off / handover line (hosts),
+# one moving picture without sound plus a small timing file. The app plays the
+# line's own audio and lets the picture follow its clock.
+# Code: talking_head/ (whole_face.py, face_set.py, plan_faces.py). CPU only.
 #
 # Each line is drawn from the member's own voice, so the mouth follows exactly
-# what they say. A member with no voice yet gets pictures only: their portrait
-# speaks a few lines in a stand-in voice and no timing files are kept (Ray,
-# 2026-11-23: the app plays a lesson only once all its audio exists). Run them
-# again once their voice exists. Timing real lines against stand-in pictures
-# was tried and looked wrong (Ray, 2026-11-20).
-# One pack per style: 'clear' (Grade R-3, wider mouth) and 'normal' are separate
-# (Ray, 2026-11-20).
+# what they say. A member with no voice yet is left out: run them once it exists.
+# One set per style: 'clear' (Grade R-3, the mouth opens wider) and 'normal' are
+# separate (Ray, 2026-11-20).
 #
-# A line takes about an hour on a GitHub runner, so each line is its own job.
-# Line packs are pushed to the run's branch in the voice repo under
-# face/<style>.lines/, then one job per member merges them into the shared pack
-# (face/<style>/) and removes the line folders. The run opens one pull request.
+# A line takes about 25 minutes on a GitHub runner, so each line is its own job.
+# Lines are pushed to the run's branch in the voice repo under face/<style>.new/,
+# then one job per member makes that folder the set (face/<style>/). The run opens
+# one pull request.
 # No artifacts: on this public repo they would publish members' faces.
 # Portraits and line text come from agent (read-only); voice audio is only read.
 # Logs carry names, counts and sizes only, never line text: this repo is public.
@@ -37,11 +32,8 @@ on:
         type: choice
         options: [normal, clear]
         default: normal
-      standin:
-        description: 'For members with no voice yet: stand-in lines that draw their pictures, as <persona>:<line>,<line>'
-        default: 'tutor_001:greetings/01,greetings/02,greetings/03,signoffs/01'
       lines:
-        description: 'Own lines to draw, comma-separated (greetings/01, intro/new ...); empty = all of them'
+        description: 'Lines to draw, comma-separated (greetings/01, intro/new ...), put into the set that is there; empty = the whole set'
         default: ''
   pull_request:
     paths:
@@ -58,7 +50,6 @@ concurrency:
 env:
   PYTHON_VERSION: '3.11'
   STYLE: ${{ inputs.style || 'normal' }}
-  STANDIN: ${{ inputs.standin }}
   LINES: ${{ github.event_name == 'pull_request' && 'greetings/01' || inputs.lines }}
   VOICE_REPO: ${{ vars.VOICE_REPO || 'RokctAI/lessons' }}
   VOICE_ROOT: ${{ vars.VOICE_ROOT || 'voices' }}
@@ -77,8 +68,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Only models that allow business use
-        run: python3 -m unittest discover -s talking_head -p 'test_*.py'
+      - name: Only models that allow business use, and a set the app can play
+        run: |
+          python3 -m pip install -q numpy pillow
+          python3 -m unittest discover -s talking_head -p 'test_*.py'
 
       - id: p
         env:
@@ -94,7 +87,7 @@ jobs:
           list RokctAI/agent agent lms/team > "$RUNNER_TEMP/agent_files.txt"
           list "$VOICE_REPO" voices "$VOICE_ROOT/team" | sed "s|^$VOICE_ROOT/|voices/|" > "$RUNNER_TEMP/voice_files.txt"
           (cd talking_head && python3 plan_faces.py "$RUNNER_TEMP/agent_files.txt" "$RUNNER_TEMP/voice_files.txt" \
-             "$PERSONAS" "$STANDIN" "$LINES") > "$RUNNER_TEMP/plan.json" 2> "$RUNNER_TEMP/plan.log"
+             "$PERSONAS" "$LINES") > "$RUNNER_TEMP/plan.json" 2> "$RUNNER_TEMP/plan.log"
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/plan.log"
           echo "draw=$(jq -c .draw "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
           echo "personas=$(jq -c .personas "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
@@ -114,7 +107,6 @@ jobs:
     env:
       PERSONA: ${{ matrix.persona }}
       LINE: ${{ matrix.line }}
-      WHO: ${{ matrix.who }}
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/lib/android /opt/hostedtoolcache/CodeQL
@@ -133,8 +125,6 @@ jobs:
           sparse-checkout: |
             /lms/team/tutors/CAPS/${{ matrix.persona }}/
             /lms/team/assistants/CAPS/${{ matrix.persona }}/
-            /lms/team/tutors/CAPS/${{ matrix.who }}/
-            /lms/team/assistants/CAPS/${{ matrix.who }}/
 
       - name: Check out the voice repo (private)
         uses: actions/checkout@v4
@@ -145,8 +135,8 @@ jobs:
           fetch-depth: 1
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /${{ env.VOICE_ROOT }}/team/tutors/CAPS/${{ matrix.who }}/
-            /${{ env.VOICE_ROOT }}/team/assistants/CAPS/${{ matrix.who }}/
+            /${{ env.VOICE_ROOT }}/team/tutors/CAPS/${{ matrix.persona }}/
+            /${{ env.VOICE_ROOT }}/team/assistants/CAPS/${{ matrix.persona }}/
 
       - uses: actions/setup-python@v5
         with:
@@ -169,25 +159,23 @@ jobs:
             ${{ env.HF_HOME }}/hub
           key: talking-head-${{ hashFiles('talking_head/setup.sh') }}
 
-      - name: Set up LivePortrait, MuseTalk and the small models
+      - name: Set up LivePortrait, Ditto and the small models
         run: |
           bash talking_head/setup.sh "$TH_ROOT" | tee "$RUNNER_TEMP/setup.out"
-          grep -E '^(LP_SRC|MUSE_SRC|FACE_DETECTOR|SHARPEN_WEIGHTS)=' "$RUNNER_TEMP/setup.out" >> "$GITHUB_ENV"
+          grep -E '^(LP_SRC|FACE_DETECTOR|DITTO_SRC|DITTO_WEIGHTS)=' "$RUNNER_TEMP/setup.out" >> "$GITHUB_ENV"
           python -c "from torchaudio.pipelines import WAV2VEC2_ASR_BASE_960H as b; b.get_model()" > /dev/null
 
       - name: Draw the line
         run: |
           set +x
-          txt="$RUNNER_TEMP/text.txt"; out="$RUNNER_TEMP/line"
-          portrait=$(python talking_head/line_text.py --portrait .agent "$PERSONA")
-          files=$(python talking_head/line_text.py .agent ".voices/$VOICE_ROOT" "$WHO" "$LINE" "$txt")
+          txt="$RUNNER_TEMP/text.txt"
+          files=$(python talking_head/line_text.py .agent ".voices/$VOICE_ROOT" "$PERSONA" "$LINE" "$txt")
           start=$(date +%s)
-          bash talking_head/make_face_pack.sh "$portrait" "${files##*$'\t'}" "$txt" "$out" "$STYLE"
+          bash talking_head/make_face_pack.sh "${files%%$'\t'*}" "${files##*$'\t'}" "$txt" "$RUNNER_TEMP/line" "$LINE" "$STYLE" | tee "$RUNNER_TEMP/draw.log"
           rm -f "$txt"
-          src=$([ "$WHO" = "$PERSONA" ] && echo "own voice" || echo "stand-in")
-          echo "$PERSONA $LINE ($src): $(ls "$out"/m*.webp | wc -l) mouth pictures, $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$PERSONA $(tail -1 "$RUNNER_TEMP/draw.log"), $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Push the line pack to the run's branch in the voice repo
+      - name: Push the line to the run's branch in the voice repo
         # Straight to the private voice repo: an artifact on this public repo
         # would publish members' faces.
         if: github.event_name != 'pull_request'
@@ -196,7 +184,7 @@ jobs:
         run: |
           set +x
           kind=$([[ "$PERSONA" == tutor_* ]] && echo tutors || echo assistants)
-          dest="$VOICE_ROOT/team/$kind/CAPS/$PERSONA/face/$STYLE.lines/$LINE"
+          dest="$VOICE_ROOT/team/$kind/CAPS/$PERSONA/face/$STYLE.new"
           branch="rokct/faces-$STYLE-$GITHUB_RUN_ID"
           cd .voices
           git config user.name "rokct-factory"; git config user.email "factory@users.noreply.github.com"
@@ -214,7 +202,7 @@ jobs:
           exit 1
 
   pack:
-    # One job per member: merge their line packs into the shared pack.
+    # One job per member: make their new lines the set.
     needs: [plan, draw]
     if: always() && github.event_name != 'pull_request' && needs.plan.result == 'success'
     runs-on: ubuntu-latest
@@ -222,10 +210,9 @@ jobs:
       fail-fast: false
       max-parallel: 1   # all push to the same branch
       matrix:
-        member: ${{ fromJSON(needs.plan.outputs.personas) }}
+        persona: ${{ fromJSON(needs.plan.outputs.personas) }}
     env:
-      PERSONA: ${{ matrix.member.persona }}
-      OWN: ${{ matrix.member.own }}
+      PERSONA: ${{ matrix.persona }}
     steps:
       - uses: actions/checkout@v4
 
@@ -233,12 +220,12 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Merge the member's lines on the run's branch
+      - name: Make the member's set on the run's branch
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
         run: |
           set +x
-          python -m pip install -q numpy opencv-python-headless
+          python -m pip install -q numpy pillow
           kind=$([[ "$PERSONA" == tutor_* ]] && echo tutors || echo assistants)
           face="$VOICE_ROOT/team/$kind/CAPS/$PERSONA/face"
           branch="rokct/faces-$STYLE-$GITHUB_RUN_ID"
@@ -247,16 +234,16 @@ jobs:
             || { echo "$PERSONA: no lines were pushed" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
           cd "$RUNNER_TEMP/v"
           git sparse-checkout set --no-cone "/$face/"
-          lines="$face/$STYLE.lines"; pack="$face/$STYLE"
-          [ -d "$lines" ] || { echo "$PERSONA: no lines were drawn" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
-          n=$(find "$lines" -name timing.json | wc -l)
-          flag=$([ "$OWN" = true ] && echo "" || echo --no-lines)
-          [ ! -e "$pack" ] || git rm -rq -- "$pack"
-          python "$GITHUB_WORKSPACE/talking_head/pack_persona.py" "$lines" "$pack" $flag | tail -1 | sed "s/^/$PERSONA: /" | tee -a "$GITHUB_STEP_SUMMARY"
-          git rm -rq -- "$lines"
+          new="$face/$STYLE.new"; pack="$face/$STYLE"
+          [ -d "$new" ] || { echo "$PERSONA: no lines were drawn" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          # A whole run takes the place of the set that is there; single lines go into it.
+          if [ -e "$pack" ] && { [ -z "$LINES" ] || ! jq -e .moving "$pack/face.json" > /dev/null; }; then git rm -rq -- "$pack"; fi
+          mkdir -p "$pack"; cp -r "$new/." "$pack/"; git rm -rq -- "$new"
+          python "$GITHUB_WORKSPACE/talking_head/face_set.py" set "$pack" | tee "$RUNNER_TEMP/set.log"
+          tail -1 "$RUNNER_TEMP/set.log" | sed "s/^/$PERSONA: /" >> "$GITHUB_STEP_SUMMARY"
           git config user.name "rokct-factory"; git config user.email "factory@users.noreply.github.com"
           git add -A "$pack"
-          git commit -q -m "Face pack: $PERSONA $STYLE from $n lines ($(ls "$pack"/m*.webp | wc -l) mouth pictures) [skip ci]"
+          git commit -q -m "Moving face: $PERSONA $STYLE, $(tail -1 "$RUNNER_TEMP/set.log") [skip ci]"
           git push -q origin "HEAD:$branch"
 
   pr:
@@ -277,11 +264,11 @@ jobs:
             || { echo "nothing was pushed"; exit 1; }
           files=$(git -C "$RUNNER_TEMP/v" ls-tree -r --name-only HEAD "$VOICE_ROOT/team")
           n=$(grep -c "/face/$STYLE/face.json$" <<< "$files" || true)
-          left=$(grep -c "/face/$STYLE.lines/" <<< "$files" || true)
+          left=$(grep -c "/face/$STYLE.new/" <<< "$files" || true)
           [ "$n" -gt 0 ] || { echo "no packs were made"; exit 1; }
           note=""
-          [ "$left" -eq 0 ] || note=" Some line folders ($STYLE.lines) are still on the branch because a member's merge failed; they must be removed before merging."
+          [ "$left" -eq 0 ] || note=" Some new lines ($STYLE.new) are still on the branch because a member's set failed; they must be removed before merging."
           gh api -X POST "repos/$VOICE_REPO/pulls" -f head="$branch" -f base=main -F draft=true \
-            -f title="Face packs ($STYLE): $n members" \
-            -f body="Talking-face pictures made by factory face_pack.yml (run ${GITHUB_RUN_ID}): per member shared mouth pictures, base and eye pictures, and a timing file per line drawn from the member's own voice. Members with no voice yet have pictures only.${note} Voice files are unchanged." \
+            -f title="Moving faces ($STYLE): $n members" \
+            -f body="Moving faces made by factory face_pack.yml (run ${GITHUB_RUN_ID}): per member the still portrait and, for each line, a moving picture drawn from the member's own voice with its timing file.${note} Voice files are unchanged." \
             --jq .html_url | tee -a "$GITHUB_STEP_SUMMARY"

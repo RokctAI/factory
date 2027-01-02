@@ -1,52 +1,50 @@
 # talking_head
 
-Talking, blinking faces for team members, made on CPU from their one approved
-portrait and their approved voice lines. The app gets **pictures and a timing
-file, not video**: it plays the line's own audio and swaps mouth pictures on a
-still base picture, with eye pictures for blinks.
+Moving faces for team members, made on CPU from their one approved portrait and their
+approved voice lines. The app gets, for each short line, **a moving picture without
+sound**: it plays the line's own audio and lets the picture follow that audio's clock.
+Lesson speech has no moving picture: the still portrait shows.
 
 ## One line
 
-`make_face_pack.sh <portrait> <voice> <text> <out dir> [normal|clear]`
+`make_face_pack.sh <portrait> <voice> <text> <set dir> <category>/<line> [normal|clear]`
 
 1. `align.py`: lines the text up with the voice (torchaudio wav2vec2 base 960h, English).
-2. `still_head.py` + `lpcore.py`: LivePortrait draws the face with the head held
-   still; only jaw and lips move (letters pick the shape, loudness sets how open).
-   `clear` is the Grade R-3 mouth: wider, rounder, held longer.
-3. MuseTalk v1.5 redraws the lips from the voice.
-4. `sharpen.py`: MuseTalk smears the lower face, so Real-ESRGAN sharpens the lips and
-   teeth, and round them the portrait's own fine detail (beard, moles, pores) comes back.
-5. `face_pack.py`: keeps the distinct mouth pictures (cut below the nostrils),
-   a median base picture, eye pictures (open, half, shut) and `timing.json`.
+2. `whole_face.py`: Ditto turns the voice into movement of the whole face (head, brows,
+   cheeks, jaw, lips), and LivePortrait draws the portrait with it. On top of that:
+   - the lips shut on every m, b and p, at the moment the voice itself goes dull;
+   - blinks come unevenly, and the shoulders breathe and follow the head a little;
+   - the portrait's own fine detail (beard, moles, pores) rides on the moving skin, so a
+     beard neither smears nor stands still;
+   - who smiles with the teeth showing in the portrait speaks from a calm mouth and comes
+     back to the smile at the end;
+   - the first and the last frame are the portrait itself, so nothing jumps.
 
-The voice file is only read, never changed.
+   `clear` is the Grade R-3 mouth: it opens wider.
+3. `face_set.py line`: makes the moving picture (240 wide, about 0.45 MB for 8 seconds) and
+   its timing file. It stops when the first or last frame isn't the portrait.
+
+The voice file is only read, never changed. The settings in `whole_face.py` are the ones
+Ray chose on 2 January 2027 from three clips of Sifiso ("2 it is then").
 
 ## One member
 
-`pack_persona.py <lines dir> <face dir>` merges every line into one shared set
-of mouth pictures, so all greetings and sign-offs reuse the same pictures and
-each line keeps only a small timing file:
+`face_set.py set <set dir>` checks the lines and writes the two files that make it a set:
 
 ```
-face.json                 size, mouth_box, eyes_box, line list
-base.webp, eyes_*.webp, m000.webp ...
-<category>/<line>.json    fps, mouth (picture per frame), blinks
+face.json                 size, base, moving: true, line list
+base.webp                 the still portrait, shown between lines
+<category>/<line>.webp    the moving picture, 25 frames a second
+<category>/<line>.json    fps, frames
 made_with.json            drawn with the tools listed below, which allow business use
 ```
 
 The server gives a pupil no set without `made_with.json`, and the app then shows the
-still portrait. Only `pack_persona.py` writes it: never put it into an older set by hand.
+still portrait. Only `face_set.py` writes it: never put it into an older set by hand. An
+app that is older than lms_sdk 1.93.0 doesn't know `moving` and shows the still portrait.
 
-There is one pack per style (`normal` and `clear`).
-
-`play_face.py <face dir> <category>/<line> <out frames> [--sway]` previews a
-line the way the app plays it. Any head movement is applied to the whole
-composed picture, so eyes and mouth always move with the head.
-
-Members with no voice yet get pictures only (`--no-lines`): their portrait
-speaks a few stand-in lines and no timing files are kept. Their real lines are
-drawn once their voice exists. Timing real lines against stand-in pictures was
-tried and dropped: the mouth drifted off the words.
+There is one set per style (`normal` and `clear`). A member with no voice yet has none:
+draw them once their voice exists.
 
 ## Running it
 
@@ -55,16 +53,14 @@ source <(bash talking_head/setup.sh ~/.talking_head | sed 's/^/export /')
 ```
 
 `.github/workflows/face_pack.yml` (manual run: members or `all`, style, lines)
-makes members' packs and opens one pull request in the private voice repo next
+makes members' sets and opens one draft pull request in the private voice repo next
 to their voices (`voices/team/<kind>/CAPS/<persona>/face/<style>/`).
-`plan_faces.py` decides from the repos' file lists which lines each member is
-drawn from (their own voice, or the stand-in lines when they have no voice
-yet). Each line is its own job, since a line takes about an hour on a GitHub
-runner; a last job per member merges the lines. Nothing is committed here.
+`plan_faces.py` decides from the repos' file lists which lines to draw. Each line is its
+own job; a last job per member makes the set. Nothing is committed here.
 Logs carry names, counts and sizes only.
 
-**Speed:** roughly 40 to 60 minutes for an 8-second line on a GitHub runner, about
-a second a frame of it for the sharpening.
+**Speed:** roughly 25 minutes for an 8-second line on a GitHub runner, and all lines of a
+member run side by side, so a member takes about an hour.
 
 **Engines and their licences.** Supacharge is a paid school, so every model here,
 code *and* weights, must allow business use. Read the maker's own licence for the
@@ -72,18 +68,15 @@ weights before adding one (read for these on 2 January 2027):
 
 | What | Used for | Licence of the weights |
 |---|---|---|
-| Google BlazeFace, from MediaPipe's `face_landmarker.task` | finds the face (`face_finder.py`) | Apache-2.0 (its model card) |
+| Ditto (Ant Group, `digital-avatar/ditto-talkinghead`), its movement model | turns the voice into movement | Apache-2.0, stated for the whole weights page |
+| HuBERT, the ear that comes with Ditto | hears the voice | Apache-2.0 with the rest of that page; Facebook's own HuBERT large is Apache-2.0 too |
 | LivePortrait (KwaiVGI), with its `landmark.onnx` | draws the face; 203 points on it | MIT, without InsightFace's models |
-| MuseTalk v1.5 (TMElyralab) | the lips | MIT, "for any purpose, even commercially"; taught on HDTF, which is CC BY 4.0 |
-| sd-vae-ft-mse, whisper-tiny | inside MuseTalk | MIT |
-| Real-ESRGAN `realesr-general-x4v3` and `-wdn-x4v3` | sharpens the mouth (`sharpen.py`) | BSD-3-Clause |
+| Google BlazeFace, from MediaPipe's `face_landmarker.task` | finds the face (`face_finder.py`) | Apache-2.0 (its model card) |
 | wav2vec2 base 960h (torchaudio) | times the letters (`align.py`) | MIT |
 
-Not to come back, whatever a guide says: InsightFace `buffalo_l` (research only),
-torchaudio `MMS_FA` (CC-BY-NC), MuseTalk's face-parse weights (taught on CelebAMask-HQ,
+Not to come back, whatever a guide says: InsightFace `buffalo_l` (research only; one of its
+detectors also lies among Ditto's weights, and `setup.sh` doesn't fetch it), torchaudio
+`MMS_FA` (CC-BY-NC), MuseTalk's face-parse weights (taught on CelebAMask-HQ,
 non-commercial), GFPGAN (names StyleGAN2 and DFDNet parts, non-commercial), CodeFormer
 (non-commercial). `setup.sh` removes InsightFace's folder from LivePortrait, so a step that
 asks for it stops with an error. `test_licences.py` looks for these names.
-
-MuseTalk's own mmpose face finder and face-parse network are replaced by
-`musetalk_preprocessing.py` and `face_parsing.py`, which ask `face_finder.py`.
