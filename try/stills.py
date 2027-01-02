@@ -65,14 +65,16 @@ def who(bgr):
 with torch.no_grad():
     rest = edit(f); missing = own - rest.astype(np.float32); flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
     me = None
-    for name, m in MOODS.items():
-        im = edit(f, **m)
+    todo = [(k, m, 1.) for k, m in MOODS.items()] + [(f'{k}_{q:02d}', m, q / 11) for k, m in MOODS.items() if k != 'calm' for q in range(1, 11)]
+    for name, m, u in todo:
+        u = u * u * (3 - 2 * u); im = edit(f, **{a: b * u for a, b in m.items()})
         fl = cv2.GaussianBlur(flow.calc(grey(im), grey(rest), None), (0, 0), 4); mx, my = gx + fl[..., 0], gy + fl[..., 1]
         off = np.abs(cv2.remap(rest, mx, my, cv2.INTER_LINEAR).astype(np.float32) - im).max(2)
         sure = np.clip(1.6 - cv2.GaussianBlur(cv2.dilate(off, np.ones((5, 5))), (0, 0), 3) / 22, 0, 1)[..., None]
         im = (im + sure * cv2.remap(missing, mx, my, cv2.INTER_LINEAR)).clip(0, 255).astype(np.uint8)
         full = cv2.resize(paste_back(im, f.crop['M_c2o'], f.img, f.mask)[y0:y1, x0:x1], (W, H), interpolation=cv2.INTER_AREA)
         bgr = cv2.cvtColor(full, cv2.COLOR_RGB2BGR); cv2.imwrite(f'{out}/{name}.png', bgr)
+        if name[-2:].isdigit(): continue
         v, k = who(bgr)
         if me is None: me, k0 = v, k
         P = k['landmark_2d_106']; J = P[108:145]; c = np.zeros((H, W), np.uint8); cv2.fillPoly(c, [cv2.convexHull(J.astype(np.int32))], 1); c[:int(P[201][1])] = 0
