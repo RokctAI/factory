@@ -1,0 +1,39 @@
+name: Face try
+# TEMPORARY, this branch only: looks at a tool before it is used. Prints public source code and sizes, no faces.
+on:
+  push:
+    branches: [rokct/project-thread-muljym]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: |
+          git clone -q --depth 1 https://github.com/antgroup/ditto-talkinghead.git /tmp/d; cd /tmp/d; git log -1 --format='%H %cd'; cat LICENSE | head -5
+          git ls-files | head -150; cat README.md | tail -90
+      - run: cd /tmp/d; for f in inference.py stream_pipeline_offline.py core/atomic_components/*.py; do echo "#### $f"; cat $f; done
+      - run: cd /tmp/d; for f in core/aux_models/*.py core/models/*.py core/models/modules/lmdm.py core/utils/load_model.py core/utils/eye_info.py core/utils/get_mask.py core/utils/crop.py; do echo "#### $f"; cat $f; done
+      - run: |
+          pip install -q numpy huggingface_hub
+          python - <<'PY'
+          import pickle, json, numpy
+          from huggingface_hub import hf_hub_download as d, list_repo_tree
+          for r in ('digital-avatar/ditto-talkinghead','ampixa/talkinghead'):
+              print(r)
+              for e in list_repo_tree(r, recursive=True): print(' ', e.path, getattr(e,'size',''))
+          class U(pickle.Unpickler):
+              def find_class(self, m, n):
+                  if m.split('.')[0]=='numpy': return super().find_class(m, n)
+                  raise Exception(f'{m}.{n} not allowed')
+          c=U(open(d('digital-avatar/ditto-talkinghead','ditto_cfg/v0.4_hubert_cfg_pytorch.pkl'),'rb')).load()
+          def show(o,i=0):
+              if isinstance(o,dict):
+                  for k,v in o.items(): print(' '*i+str(k)+':'); show(v,i+2)
+              elif isinstance(o,numpy.ndarray): print(' '*i+f'array {o.shape} {o.dtype}')
+              else: print(' '*i+repr(o)[:200])
+          show(c)
+          print(open(d('ampixa/talkinghead','README.md')).read()[:9000])
+          PY
