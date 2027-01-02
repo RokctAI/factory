@@ -74,8 +74,8 @@ def lips_mask(shape, faces):
     for f in faces:
         p = f['landmark_2d_106'][LIPS]; wide = max(wide, np.ptp(p[:, 0]))
         cv2.fillPoly(m, [cv2.convexHull(p.round().astype(np.int32))], 1.)
-    r = max(3, int(wide * .09)); k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-    return cv2.GaussianBlur(cv2.dilate(m, k), (0, 0), r * .45)
+    r = max(3, int(wide * .12)); k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    return cv2.GaussianBlur(cv2.dilate(m, k), (0, 0), r * .7)
 
 
 def fine(bgr, s):

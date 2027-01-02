@@ -14,8 +14,8 @@ still base picture, with eye pictures for blinks.
    still; only jaw and lips move (letters pick the shape, loudness sets how open).
    `clear` is the Grade R-3 mouth: wider, rounder, held longer.
 3. MuseTalk v1.5 redraws the lips from the voice.
-4. `sharpen.py`: Real-ESRGAN sharpens the lower face only, so the mouth is not
-   blurry when shown large.
+4. `sharpen.py`: MuseTalk smears the lower face, so Real-ESRGAN sharpens the lips and
+   teeth, and round them the portrait's own fine detail (beard, moles, pores) comes back.
 5. `face_pack.py`: keeps the distinct mouth pictures (cut below the nostrils),
    a median base picture, eye pictures (open, half, shut) and `timing.json`.
 
