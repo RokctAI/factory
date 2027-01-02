@@ -57,6 +57,7 @@ jobs:
           set +x
           T="$RUNNER_TEMP"; mkdir -p "$T/out"
           portrait=$(python talking_head/line_text.py --portrait .agent ${{ matrix.persona }})
+          if [ "${{ matrix.line }}" = rest ]; then python try/rest.py "$portrait" "$T/out/rest.png"; exit 0; fi
           files=$(python talking_head/line_text.py .agent .voices/voices tutor_001 ${{ matrix.line }} "$T/t.txt"); audio="${files##*$'\t'}"
           ffmpeg -v error -y -i "$audio" -ac 1 -ar 16000 "$T/v.wav"
           python talking_head/align.py "$T/v.wav" "$T/t.txt" "$T/out/letters.json"
