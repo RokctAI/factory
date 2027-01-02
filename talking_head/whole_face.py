@@ -33,6 +33,17 @@ def degrees(p):
     e = np.exp(p - p.max()); return float((e / e.sum() * np.arange(66)).sum() * 3 - 97.5)
 
 
+def at_rest(f, calm, close):
+    """Who smiles with the teeth showing in the portrait can't shut the lips on m, b and p from there.
+    Returns the lips at rest: (expression, push of the points), None for who rests with closed lips."""
+    L = f.crop['lmk_crop']; gap = float(np.linalg.norm(L[90] - L[102]) / np.linalg.norm(L[48] - L[66]))
+    if gap < .04 or not (calm or close):
+        return None
+    with torch.no_grad():
+        push = f.w.retarget_lip(f.x_s, torch.tensor([[gap, 0.]], dtype=torch.float32)).reshape(1, 21, 3).float()
+    return calm, push * close
+
+
 def movement(raw, wav, seed, steps):
     """Ditto: the voice -> [frames] of expression (21x3) and head pose, as differences from rest."""
     src, w = os.environ['DITTO_SRC'], os.environ['DITTO_WEIGHTS']
@@ -113,6 +124,7 @@ def main():
     ap.add_argument('--lips', type=float, default=1.15); ap.add_argument('--head', type=float, default=1.)
     ap.add_argument('--face', type=float, default=.5); ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--close', type=float, default=1.); ap.add_argument('--detail', type=float, default=1.)
+    ap.add_argument('--calm', type=float, default=.5); ap.add_argument('--calm-close', type=float, default=.8)
     ap.add_argument('--body', type=float, default=1.)
     ap.add_argument('--steps', type=int, default=50); ap.add_argument('--width', type=int, default=480)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True); t0 = time.time()
@@ -122,6 +134,9 @@ def main():
     x = f.w.prepare_source(f.crop['img_crop_256x256'])
     with torch.no_grad():
         raw = {k: v.float().cpu().numpy() for k, v in f.w.motion_extractor(x).items()}
+    rest_lips = at_rest(f, a.calm, a.calm_close)
+    if rest_lips:                                                             # the voice moves a calm mouth, not a laughing one
+        e = raw['exp'].reshape(1, 21, 3).copy(); e[0, LIPS] *= 1 - rest_lips[0]; raw['exp'] = e.reshape(raw['exp'].shape)
     dexp, dpose, eye, y = movement(raw, a.wav, a.seed, a.steps)
     n = len(dexp); print(f'movement: {n} frames in {time.time() - t0:.0f}s', flush=True)
     bl, when = blinks(n, eye, a.seed)
@@ -150,14 +165,18 @@ def main():
         flow_of = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM); past = None
         gx, gy = np.meshgrid(np.arange(512, dtype=np.float32), np.arange(512, dtype=np.float32))
         for i in range(n):
-            kp = dict(f.kp); kp['exp'] = f.kp['exp'] + torch.tensor(move[i][None], dtype=torch.float32)
+            kp = dict(f.kp); own_exp = f.kp['exp'].clone(); push = 0
+            if rest_lips:                                                     # from the portrait's smile into the calm mouth, and back at the end
+                k = float(np.clip(min((i + 1) / 7, (n - i) / 9), 0, 1)); k = k * k * (3 - 2 * k)
+                own_exp[0, LIPS] *= 1 - rest_lips[0] * k; push = rest_lips[1] * k
+            kp['exp'] = own_exp + torch.tensor(move[i][None], dtype=torch.float32)
             pitch, yaw = dpose[i, 0] * a.head, dpose[i, 1] * a.head
             for j, v in ((11, 0), (15, 0)):                                   # the eyes stay on the pupil while the head turns
                 kp['exp'][0, j, 0] += yaw * .26 * .00085; kp['exp'][0, j, 1] += pitch * .28 * -.001
             for k, v in zip(('pitch', 'yaw', 'roll'), dpose[i, :3]): kp[k] = f.kp[k] + float(v * a.head)
             kp['t'] = f.kp['t'].clone(); kp['t'][0, :2] += torch.tensor(dpose[i, 3:5] * a.head, dtype=torch.float32)
             kp['scale'] = f.kp['scale'] + float(dpose[i, 5] * a.head * .5)   # half: leaning in, not growing
-            im = draw(f.w.stitching(f.x_s, f.w.transform_keypoint(kp)))
+            im = draw(f.w.stitching(f.x_s, f.w.transform_keypoint(kp) + push))
             if a.detail:
                 # the portrait's own fine detail (beard, pores) rides on the moving skin: where did each spot come from?
                 fl = cv2.GaussianBlur(flow_of.calc(grey(im), grey(rest), None), (0, 0), 4)
