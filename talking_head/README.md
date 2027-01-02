@@ -59,9 +59,8 @@ yet). Each line is its own job, since a line takes about an hour on a GitHub
 runner; a last job per member merges the lines. Nothing is committed here.
 Logs carry names, counts and sizes only.
 
-**Speed:** about SPEED s of CPU per frame (LivePortrait ~3.5 s, sharpening ~SHARP s,
-plus MuseTalk), so roughly 15-25 minutes per 6-second line in the sandbox and
-about an hour on a GitHub runner.
+**Speed:** roughly 40 to 60 minutes for an 8-second line on a GitHub runner, about
+a second a frame of it for the sharpening.
 
 **Engines and their licences.** Supacharge is a paid school, so every model here,
 code *and* weights, must allow business use. Read the maker's own licence for the
@@ -73,7 +72,7 @@ weights before adding one (read for these on 2 January 2027):
 | LivePortrait (KwaiVGI), with its `landmark.onnx` | draws the face; 203 points on it | MIT, without InsightFace's models |
 | MuseTalk v1.5 (TMElyralab) | the lips | MIT, "for any purpose, even commercially"; taught on HDTF, which is CC BY 4.0 |
 | sd-vae-ft-mse, whisper-tiny | inside MuseTalk | MIT |
-| Real-ESRGAN `realesr-general-x4v3` | sharpens the mouth (`sharpen.py`) | BSD-3-Clause |
+| Real-ESRGAN `realesr-general-x4v3` and `-wdn-x4v3` | sharpens the mouth (`sharpen.py`) | BSD-3-Clause |
 | wav2vec2 base 960h (torchaudio) | times the letters (`align.py`) | MIT |
 
 Not to come back, whatever a guide says: InsightFace `buffalo_l` (research only),

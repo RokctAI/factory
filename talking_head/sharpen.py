@@ -38,8 +38,12 @@ class Compact(nn.Module):
 
 
 def load(path):
-    sd = torch.load(path, map_location='cpu', weights_only=True)
-    net = Compact(); net.load_state_dict(sd.get('params_ema', sd.get('params', sd))); return net.eval()
+    """Half the model that smooths noise away, half the one that leaves it: the first alone
+    made skin look like wax and drew black lines between the teeth (tried 2 January 2027)."""
+    both = [torch.load(os.path.join(os.path.dirname(path), f), map_location='cpu', weights_only=True)['params']
+            for f in (os.path.basename(path), 'realesr-general-wdn-x4v3.pth')]
+    net = Compact(); net.load_state_dict({k: (both[0][k] + both[1][k]) / 2 for k in both[0]})
+    return net.eval()
 
 
 def sharpen(net, bgr):

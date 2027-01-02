@@ -33,7 +33,9 @@ d('TMElyralab/MuseTalk', local_dir=f'{mu}/models', allow_patterns=['musetalkV15/
 d('stabilityai/sd-vae-ft-mse', local_dir=f'{mu}/models/sd-vae', allow_patterns=['config.json', 'diffusion_pytorch_model.bin'])
 d('openai/whisper-tiny', local_dir=f'{mu}/models/whisper', allow_patterns=['config.json', 'pytorch_model.bin', 'preprocessor_config.json'])
 PY
-# Real-ESRGAN's small general model (BSD-3-Clause) sharpens the mouth (sharpen.py).
+# Real-ESRGAN's small general model (BSD-3-Clause), in its two forms, sharpens the mouth (sharpen.py).
 export SHARPEN_WEIGHTS="$root/realesr-general-x4v3.pth"
-[ -s "$SHARPEN_WEIGHTS" ] || curl -fsSL -o "$SHARPEN_WEIGHTS" https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth
+for f in realesr-general-x4v3.pth realesr-general-wdn-x4v3.pth; do
+  [ -s "$root/$f" ] || curl -fsSL -o "$root/$f" "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/$f"
+done
 echo "LP_SRC=$LP_SRC"; echo "MUSE_SRC=$MUSE_SRC"; echo "FACE_DETECTOR=$FACE_DETECTOR"; echo "SHARPEN_WEIGHTS=$SHARPEN_WEIGHTS"

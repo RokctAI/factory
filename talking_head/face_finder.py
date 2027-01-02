@@ -45,7 +45,7 @@ class Detector:
         self.net.setInput((x.astype(np.float32) / 127.5 - 1).transpose(2, 0, 1)[None])
         out = {o.size: o for o in self.net.forward(self.net.getUnconnectedOutLayersNames())}
         reg, cls = out[896 * 16].reshape(896, 16), out[896].reshape(896)
-        score = 1 / (1 + np.exp(-np.clip(cls, -100, 100)))
+        score = 1 / (1 + np.exp(-np.clip(cls, -50, 50)))
         keep = np.flatnonzero(score > thr)
         res = []
         while keep.size:
