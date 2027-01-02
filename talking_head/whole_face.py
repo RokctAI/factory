@@ -103,7 +103,7 @@ def body(im, t, head, neck):
     h, w = im.shape[:2]; gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
     k = np.clip((gy - neck) / (h * .16), 0, 1); k = k * k * (3 - 2 * k)
     up = h * (.0022 * np.sin(2 * np.pi * t / 3.9) + .0009 * np.sin(2 * np.pi * t / 9.1 + 1)) - head[1] * .12
-    return cv2.remap(im, gx - k * head[0] * .22, gy + k * up, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return cv2.remap(im, np.float32(gx - k * head[0] * .22), np.float32(gy + k * up), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
 
 
 def main():
