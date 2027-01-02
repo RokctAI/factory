@@ -1,72 +1,65 @@
-"""Sharpen the mouth of a talking-face clip with GFPGAN v1.4 (Apache-2.0).
+"""Sharpen the mouth of a talking-face clip with Real-ESRGAN (BSD-3-Clause, code and weights).
 
 MuseTalk draws lips at 256x256, so they look soft when the face is shown large.
-Each frame: find the face's five points, align it to the 512 FFHQ template,
-restore it, and paste back ONLY the lower face (mouth, chin) with a soft mask,
-so the eyes and identity stay exactly as LivePortrait drew them.
+Each frame: find the face's points, draw the lower face again larger and sharper,
+bring it back to size, and paste back ONLY the mouth and chin with a soft mask, so the
+eyes and identity stay exactly as LivePortrait drew them.
+
+GFPGAN did this until January 2027; its licence names two parts by others that are for
+non-commercial use only.
 
   python sharpen.py in.mp4 out.mp4
-Needs LP_SRC (insightface detector weights) and GFPGAN_WEIGHTS (GFPGANv1.4.pth).
-GFPGAN's clean architecture is loaded straight from the installed `gfpgan`
-package (installed --no-deps); its two small imports from basicsr are stubbed,
-because basicsr does not build on current Python/torch."""
-import os, sys, types, importlib.util, time
+Needs LP_SRC and FACE_DETECTOR (face_finder.py) and SHARPEN_WEIGHTS (setup.sh)."""
+import os, sys, time
 import numpy as np, cv2, torch
 from torch import nn
-
-LP = os.environ['LP_SRC']
-sys.path.insert(0, LP)
+from torch.nn import functional as F
+sys.path.insert(0, os.environ['LP_SRC'])
 from src.utils.face_analysis_diy import FaceAnalysisDIY
 
 FFHQ5 = np.array([[192.98138, 239.94708], [318.90277, 240.1936], [256.63416, 314.01935],
                   [201.26117, 371.41043], [313.08905, 371.15118]], np.float32)
 
 
-def _stub_basicsr():
-    reg = types.SimpleNamespace(register=lambda *a, **k: (lambda c: c))
+class Compact(nn.Module):
+    """realesr-general-x4v3: plain convolutions, then four times the size."""
+    def __init__(self, feat=64, convs=32, up=4):
+        super().__init__(); self.up = up
+        body = [nn.Conv2d(3, feat, 3, 1, 1), nn.PReLU(feat)]
+        for _ in range(convs):
+            body += [nn.Conv2d(feat, feat, 3, 1, 1), nn.PReLU(feat)]
+        self.body = nn.ModuleList(body + [nn.Conv2d(feat, 3 * up * up, 3, 1, 1)])
 
-    @torch.no_grad()
-    def default_init_weights(module_list, scale=1, bias_fill=0, **kwargs):
-        for module in (module_list if isinstance(module_list, list) else [module_list]):
-            for m in module.modules():
-                if isinstance(m, (nn.Conv2d, nn.Linear)):
-                    nn.init.kaiming_normal_(m.weight, **kwargs); m.weight.data *= scale
-                    if m.bias is not None:
-                        m.bias.data.fill_(bias_fill)
-    for name, attrs in {'basicsr': {}, 'basicsr.utils': {}, 'basicsr.archs': {},
-                        'basicsr.utils.registry': {'ARCH_REGISTRY': reg},
-                        'basicsr.archs.arch_util': {'default_init_weights': default_init_weights}}.items():
-        mod = sys.modules.setdefault(name, types.ModuleType(name))
-        for k, v in attrs.items():
-            setattr(mod, k, v)
+    def forward(self, x):
+        y = x
+        for m in self.body:
+            y = m(y)
+        return F.pixel_shuffle(y, self.up) + F.interpolate(x, scale_factor=self.up, mode='nearest')
 
 
-def load_gfpgan(weights):
-    _stub_basicsr()
-    # find_spec only locates the package: gfpgan/__init__ (which pulls in
-    # basicsr's data and model code) is never run.
-    archs = os.path.join(os.path.dirname(importlib.util.find_spec('gfpgan').origin), 'archs')
-    pkg = types.ModuleType('gfpgan_clean'); pkg.__path__ = [archs]; sys.modules['gfpgan_clean'] = pkg
-    for name in ('stylegan2_clean_arch', 'gfpganv1_clean_arch'):
-        spec = importlib.util.spec_from_file_location(f'gfpgan_clean.{name}', os.path.join(archs, f'{name}.py'))
-        mod = importlib.util.module_from_spec(spec); sys.modules[spec.name] = mod; spec.loader.exec_module(mod)
-    m = sys.modules['gfpgan_clean.gfpganv1_clean_arch'].GFPGANv1Clean(
-        out_size=512, num_style_feat=512, channel_multiplier=2, decoder_load_path=None, fix_decoder=False,
-        num_mlp=8, input_is_latent=True, different_w=True, narrow=1, sft_half=True)
-    sd = torch.load(weights, map_location='cpu', weights_only=True)
-    m.load_state_dict(sd['params_ema'] if 'params_ema' in sd else sd['params']); m.eval()
-    return m
+def load(path):
+    sd = torch.load(path, map_location='cpu', weights_only=True)
+    net = Compact(); net.load_state_dict(sd.get('params_ema', sd.get('params', sd))); return net.eval()
+
+
+def sharpen(net, bgr):
+    """The same picture at the same size, drawn four times larger and brought back."""
+    x = torch.from_numpy(bgr[:, :, ::-1].copy()).permute(2, 0, 1)[None].float() / 255
+    with torch.no_grad():
+        y = net(F.pad(x, (8, 8, 8, 8), mode='reflect'))[0].clamp(0, 1)
+    y = (y[:, 32:-32, 32:-32].permute(1, 2, 0).numpy()[:, :, ::-1] * 255)
+    return cv2.resize(y, bgr.shape[1::-1], interpolation=cv2.INTER_AREA)
+
+
+def mouth_mask():
+    yy, xx = np.mgrid[0:512, 0:512]
+    m = (((xx - 256) / 150.) ** 2 + ((yy - 390) / 115.) ** 2 <= 1).astype(np.float32)
+    return cv2.GaussianBlur(m, (0, 0), 18)
 
 
 def main(src, dst):
     torch.set_num_threads(int(os.environ.get('TORCH_THREADS', os.cpu_count() or 4)))
-    fa = FaceAnalysisDIY(name='buffalo_l', root=os.path.join(LP, 'pretrained_weights/insightface'),
-                         providers=['CPUExecutionProvider'])
-    fa.prepare(ctx_id=-1, det_size=(512, 512))
-    net = load_gfpgan(os.environ['GFPGAN_WEIGHTS'])
-    yy, xx = np.mgrid[0:512, 0:512]
-    mask = (((xx - 256) / 150.) ** 2 + ((yy - 390) / 115.) ** 2 <= 1).astype(np.float32)
-    mask = cv2.GaussianBlur(mask, (0, 0), 18)
+    fa = FaceAnalysisDIY(); net = load(os.environ['SHARPEN_WEIGHTS']); mask = mouth_mask()
     cap = cv2.VideoCapture(src); fps = cap.get(cv2.CAP_PROP_FPS)
     W, H = int(cap.get(3)), int(cap.get(4))
     out = cv2.VideoWriter(dst, cv2.VideoWriter_fourcc(*'mp4v'), fps, (W, H))
@@ -77,18 +70,11 @@ def main(src, dst):
             break
         faces = fa.get(f)
         if faces:
-            kps = faces[0]['kps'] if isinstance(faces[0], dict) else faces[0].kps
-            A, _ = cv2.estimateAffinePartial2D(kps.astype(np.float32), FFHQ5, method=cv2.LMEDS)
-            crop = cv2.warpAffine(f, A, (512, 512), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-            x = torch.from_numpy(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)).float()[None] / 255.
-            with torch.no_grad():
-                y = net((x - 0.5) / 0.5, return_rgb=False, weight=0.5)[0]
-            r = ((y[0].clamp(-1, 1) + 1) / 2 * 255).permute(1, 2, 0).numpy().astype(np.uint8)
-            r = cv2.cvtColor(r, cv2.COLOR_RGB2BGR).astype(np.float32)
-            Ai = cv2.invertAffineTransform(A)
-            rb = cv2.warpAffine(r, Ai, (W, H), flags=cv2.INTER_LINEAR)
-            mb = cv2.warpAffine(mask, Ai, (W, H))[..., None]
-            f = (f * (1 - mb) + rb * mb).clip(0, 255).astype(np.uint8)
+            A, _ = cv2.estimateAffinePartial2D(faces[0]['kps'].astype(np.float32), FFHQ5, method=cv2.LMEDS)
+            mb = cv2.warpAffine(mask, cv2.invertAffineTransform(A), (W, H))
+            ys, xs = np.nonzero(mb > .002); y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+            m = mb[y0:y1, x0:x1, None]; part = f[y0:y1, x0:x1]
+            f[y0:y1, x0:x1] = (part * (1 - m) + sharpen(net, part) * m).clip(0, 255).astype(np.uint8)
         out.write(f); n += 1
     out.release()
     print(f'sharpened {n} frames, {(time.time() - t0) / max(n, 1):.1f} s/frame')

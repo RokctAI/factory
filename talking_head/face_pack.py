@@ -38,13 +38,10 @@ def read_frames(path):
 def face_points(img):
     sys.path.insert(0, LP)
     from src.utils.face_analysis_diy import FaceAnalysisDIY
-    fa = FaceAnalysisDIY(name='buffalo_l', root=os.path.join(LP, 'pretrained_weights/insightface'),
-                         providers=['CPUExecutionProvider'])
-    fa.prepare(ctx_id=-1, det_size=(512, 512))
-    f = fa.get(img)
+    f = FaceAnalysisDIY().get(img)
     if not f:
         raise SystemExit('no face found in the base picture')
-    return f[0]['kps'] if isinstance(f[0], dict) else f[0].kps
+    return f[0]['kps']
 
 
 def mouth_box(F, base, top, bottom):

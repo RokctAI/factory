@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetch the two engines at pinned commits plus their weights, CPU only.
-# Usage: source setup.sh <dir>   (exports LP_SRC, MUSE_SRC, FACE_DETECTOR and GFPGAN_WEIGHTS)
+# Usage: source setup.sh <dir>   (exports LP_SRC, MUSE_SRC, FACE_DETECTOR and SHARPEN_WEIGHTS)
 set -euo pipefail
 root=$(realpath -m "${1:-$PWD/.talking_head}"); mkdir -p "$root"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,6 +23,7 @@ fi
 cp "$here/face_finder.py" "$LP_SRC/src/utils/face_analysis_diy.py"
 rm -rf "$LP_SRC/src/utils/dependencies/insightface" "$LP_SRC/pretrained_weights/insightface"
 cp "$here/musetalk_preprocessing.py" "$MUSE_SRC/musetalk/utils/preprocessing.py"
+cp "$here/face_parsing.py" "$MUSE_SRC/musetalk/utils/face_parsing/__init__.py"
 python - <<'PY'
 import os
 from huggingface_hub import snapshot_download as d
@@ -31,15 +32,8 @@ d('KwaiVGI/LivePortrait', local_dir=f'{lp}/pretrained_weights', allow_patterns=[
 d('TMElyralab/MuseTalk', local_dir=f'{mu}/models', allow_patterns=['musetalkV15/*'])
 d('stabilityai/sd-vae-ft-mse', local_dir=f'{mu}/models/sd-vae', allow_patterns=['config.json', 'diffusion_pytorch_model.bin'])
 d('openai/whisper-tiny', local_dir=f'{mu}/models/whisper', allow_patterns=['config.json', 'pytorch_model.bin', 'preprocessor_config.json'])
-d('ManyOtherFunctions/face-parse-bisent', local_dir=f'{mu}/models/face-parse-bisent', allow_patterns=['79999_iter.pth'])
 PY
-# The face-parse backbone: torchvision's official ResNet-18 (same weights as
-# MuseTalk's link, saved in the format current torch loads safely).
-rn="$MUSE_SRC/models/face-parse-bisent/resnet18-5c106cde.pth"
-[ -s "$rn" ] || curl -sSL -o "$rn" https://download.pytorch.org/models/resnet18-f37072fd.pth
-# GFPGAN v1.4 (Apache-2.0) sharpens the mouth (sharpen.py). The gfpgan package is
-# installed --no-deps: only its clean architecture files are used.
-export GFPGAN_WEIGHTS="$root/GFPGANv1.4.pth"
-[ -s "$GFPGAN_WEIGHTS" ] || curl -sSL -o "$GFPGAN_WEIGHTS" https://github.com/TencentARC/GFPGAN/releases/download/v1.3.4/GFPGANv1.4.pth
-python -m pip install --quiet --no-deps gfpgan==1.3.8
-echo "LP_SRC=$LP_SRC"; echo "MUSE_SRC=$MUSE_SRC"; echo "FACE_DETECTOR=$FACE_DETECTOR"; echo "GFPGAN_WEIGHTS=$GFPGAN_WEIGHTS"
+# Real-ESRGAN's small general model (BSD-3-Clause) sharpens the mouth (sharpen.py).
+export SHARPEN_WEIGHTS="$root/realesr-general-x4v3.pth"
+[ -s "$SHARPEN_WEIGHTS" ] || curl -fsSL -o "$SHARPEN_WEIGHTS" https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth
+echo "LP_SRC=$LP_SRC"; echo "MUSE_SRC=$MUSE_SRC"; echo "FACE_DETECTOR=$FACE_DETECTOR"; echo "SHARPEN_WEIGHTS=$SHARPEN_WEIGHTS"
