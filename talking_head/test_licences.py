@@ -28,6 +28,10 @@ class Licences(unittest.TestCase):
         self.assertIn('face_finder.py" "$LP_SRC/src/utils/face_analysis_diy.py"', setup)
         self.assertIn(CLEARS_AWAY, setup)
 
+    def test_a_new_set_says_what_it_was_drawn_with(self):
+        # The server gives out no set without it (agent lms/pulsar/lib/voice_rules.py, FACE_MARK).
+        self.assertIn("os.path.join(a.face_dir, 'made_with.json')", '\n'.join(code_only(os.path.join(HERE, 'pack_persona.py'))))
+
 
 if __name__ == '__main__':
     unittest.main()

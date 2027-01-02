@@ -31,7 +31,11 @@ each line keeps only a small timing file:
 face.json                 size, mouth_box, eyes_box, line list
 base.webp, eyes_*.webp, m000.webp ...
 <category>/<line>.json    fps, mouth (picture per frame), blinks
+made_with.json            drawn with the tools listed below, which allow business use
 ```
+
+The server gives a pupil no set without `made_with.json`, and the app then shows the
+still portrait. Only `pack_persona.py` writes it: never put it into an older set by hand.
 
 There is one pack per style (`normal` and `clear`).
 
