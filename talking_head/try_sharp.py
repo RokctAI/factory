@@ -40,11 +40,6 @@ def by_x2(bgr):
     x = F.pad(x, (8, 8 + w % 2, 8, 8 + h % 2), mode='reflect')
     with torch.no_grad(): y = x2(x)[0].clamp(0, 1)
     return cv2.resize((y[:, 16:16 + 2 * h, 16:16 + 2 * w].permute(1, 2, 0).numpy()[:, :, ::-1] * 255), (w, h), interpolation=cv2.INTER_AREA)
-for n, at in {'basicsr': {}, 'basicsr.utils': {}, 'basicsr.utils.registry': {'ARCH_REGISTRY': types.SimpleNamespace(register=lambda *a, **k: (lambda c: c))}}.items():
-    m = sys.modules.setdefault(n, types.ModuleType(n)); [setattr(m, k, v) for k, v in at.items()]
-sp = importlib.util.spec_from_file_location('rfa', get('https://raw.githubusercontent.com/TencentARC/GFPGAN/master/gfpgan/archs/restoreformer_arch.py')); rfa = importlib.util.module_from_spec(sp); sp.loader.exec_module(rfa)
-rf = rfa.RestoreFormer(); sd = torch.load(get('https://github.com/TencentARC/GFPGAN/releases/download/v1.3.4/RestoreFormer.pth'), map_location='cpu', weights_only=True)
-rf.load_state_dict(sd.get('params_ema', sd.get('params', sd)), strict=False); rf.eval()
 fa = S.FaceAnalysisDIY(); mask = S.mouth_mask(); n1, n5, n0 = compact(1.), compact(.5), compact(0.); spent = {}
 for clip in sorted(glob.glob(src + '/*/clips/lips.mp4')):
     who = clip.split('/')[-3].split('-')[-1]; cap = cv2.VideoCapture(clip); i = -1
@@ -58,9 +53,5 @@ for clip in sorted(glob.glob(src + '/*/clips/lips.mp4')):
             t = time.time(); r = fn(f); spent.setdefault(name, []).append(time.time() - t)
             cv2.imwrite(f'{out}/{who}_{i}_{name}.png', (f * (1 - mb) + r * mb).clip(0, 255).astype(np.uint8))
         whole('0none', lambda f: f.astype(np.float32)); whole('1compact', lambda f: S.sharpen(n1, f)); whole('2half', lambda f: S.sharpen(n5, f)); whole('3wdn', lambda f: S.sharpen(n0, f)); whole('4x2', by_x2)
-        def byrf(f):
-            c = cv2.warpAffine(f, A, (512, 512), borderMode=cv2.BORDER_REPLICATE); x = torch.from_numpy(c[:, :, ::-1].copy()).permute(2, 0, 1)[None].float() / 127.5 - 1
-            with torch.no_grad(): y = rf(x)[0][0]
-            return cv2.warpAffine(((y.clamp(-1, 1) + 1) * 127.5).permute(1, 2, 0).numpy()[:, :, ::-1].copy(), Ai, (W, H)).astype(np.float32)
-        whole('5rf', byrf)
+        whole('5x2soft', lambda f: .6 * by_x2(f) + .4 * f)
 print({k: round(float(np.mean(v)), 2) for k, v in spent.items()})
