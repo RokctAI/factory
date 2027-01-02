@@ -2,10 +2,10 @@
 # One line's face pictures: portrait + voice line + its text -> a folder of
 # pictures and a timing file the app plays with the line's audio (no video).
 # Steps: align the text to the voice; LivePortrait draws the face with the head
-# still (jaw and lips from the voice); MuseTalk redraws the lips; GFPGAN sharpens
+# still (jaw and lips from the voice); MuseTalk redraws the lips; sharpen.py sharpens
 # the mouth; face_pack.py keeps the distinct mouth pictures, eye pictures for
 # blinks, and the timing. The voice file is only read, never changed.
-# Needs LP_SRC, MUSE_SRC and GFPGAN_WEIGHTS (setup.sh).
+# Needs LP_SRC, MUSE_SRC, FACE_DETECTOR and SHARPEN_WEIGHTS (setup.sh).
 # Usage: make_face_pack.sh <portrait> <voice audio> <text file> <out dir> [normal|clear]
 # 'clear' = the Grade R-3 mouth: wider, rounder, held longer.
 set -euo pipefail
@@ -22,5 +22,6 @@ printf 'task_0:\n  video_path: "%s"\n  audio_path: "%s"\n' "$work/face.mp4" "$wo
     --version v15 --batch_size 4 --output_vid_name lips.mp4 ) > "$work/muse.log" 2>&1 || true
 lips="$work/muse/v15/lips.mp4"
 if [ ! -s "$lips" ]; then tail -20 "$work/muse.log"; echo "MuseTalk pass failed" >&2; exit 1; fi
-python "$here/sharpen.py" "$lips" "$work/sharp.mp4"
+python "$here/sharpen.py" "$lips" "$work/sharp.mp4" "$work/face.mp4"
+if [ -n "${KEEP_CLIPS:-}" ]; then mkdir -p "$KEEP_CLIPS"; cp "$work/face.mp4" "$lips" "$work/sharp.mp4" "$work/letters.json" "$KEEP_CLIPS/"; fi
 rm -rf "$out"; python "$here/face_pack.py" "$work/sharp.mp4" "$out" --params "$work/frames/params.npy"

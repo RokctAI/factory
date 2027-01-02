@@ -38,17 +38,16 @@ def read_frames(path):
 def face_points(img):
     sys.path.insert(0, LP)
     from src.utils.face_analysis_diy import FaceAnalysisDIY
-    fa = FaceAnalysisDIY(name='buffalo_l', root=os.path.join(LP, 'pretrained_weights/insightface'),
-                         providers=['CPUExecutionProvider'])
-    fa.prepare(ctx_id=-1, det_size=(512, 512))
-    f = fa.get(img)
+    f = FaceAnalysisDIY().get(img)
     if not f:
         raise SystemExit('no face found in the base picture')
-    return f[0]['kps'] if isinstance(f[0], dict) else f[0].kps
+    return f[0]['kps']
 
 
-def mouth_box(F, base, top, bottom):
-    """Where the frames really change (largest moving blob), between `top` and `bottom`.
+def mouth_box(F, base, top, bottom, mouth):
+    """Where the frames really change (the largest moving blob at the mouth's corners
+    `mouth`), between `top` and `bottom`. Without the corners, tutor_003's finished set
+    took a wobble beside the face for the mouth: two pictures, and lips that never move.
     `bottom` (below the chin) keeps changes on the collar or shirt out of the box:
     they made a big box whose pictures looked alike, so nearly all were merged."""
     d = np.percentile(np.abs(F.astype(np.int16) - base[None].astype(np.int16)).sum(3), 90, axis=0)
@@ -57,7 +56,10 @@ def mouth_box(F, base, top, bottom):
     n, _, st, _ = cv2.connectedComponentsWithStats(m)
     if n < 2:
         raise SystemExit('the mouth never moves in this clip')
-    k = 1 + int(np.argmax(st[1:, 4])); x0, y0, w, h = st[k, :4]
+    at = [k for k in range(1, n) if st[k, 0] < mouth[1] and st[k, 0] + st[k, 2] > mouth[0]]
+    if not at:
+        raise SystemExit('something moves in this clip, but not at the mouth')
+    k = max(at, key=lambda k: st[k, 4]); x0, y0, w, h = st[k, :4]
     H, W = base.shape[:2]; s = W / 584.          # margins were tuned on a 584-wide face
     return [int(max(0, x0 - 30 * s)), int(top), int(min(W, x0 + w + 30 * s)), int(min(H, bottom, y0 + h + 55 * s))]
 
@@ -103,7 +105,7 @@ def main():
     nose_y, mouth_y = kps[2, 1], kps[3:5, 1].mean()
     top = int(nose_y + 0.45 * (mouth_y - nose_y))          # just under the nostrils
     bottom = int(mouth_y + 2.4 * (mouth_y - nose_y))       # below the chin, room for an open jaw
-    box = mouth_box(F, base, top, bottom)
+    box = mouth_box(F, base, top, bottom, (kps[3, 0], kps[4, 0]))
     P = F[:, box[1]:box[3], box[0]:box[2]]
     small = lambda im: cv2.resize(im, (48, 36), interpolation=cv2.INTER_AREA).astype(float)
     kept, ks, seq = [], [], []

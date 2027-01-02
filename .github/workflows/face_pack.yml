@@ -4,7 +4,7 @@ name: Face pack
 # shared set of mouth pictures, a base picture and eye pictures, plus a small
 # timing file per greeting / sign-off (tutors) or intro / sign-off / handover
 # line (hosts). The app shows these full screen while the line's audio plays.
-# Code: talking_head/ (still-head LivePortrait, MuseTalk lips, GFPGAN mouth
+# Code: talking_head/ (still-head LivePortrait, MuseTalk lips, Real-ESRGAN mouth
 # sharpening, face_pack.py, pack_persona.py, plan_faces.py). CPU only.
 #
 # Each line is drawn from the member's own voice, so the mouth follows exactly
@@ -77,6 +77,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Only models that allow business use
+        run: python3 -m unittest discover -s talking_head -p 'test_*.py'
+
       - id: p
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
@@ -105,7 +108,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: 20
+      max-parallel: 8   # the lessons' voices are made on the same free machines
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.draw) }}
     env:
@@ -166,11 +169,11 @@ jobs:
             ${{ env.HF_HOME }}/hub
           key: talking-head-${{ hashFiles('talking_head/setup.sh') }}
 
-      - name: Set up LivePortrait, MuseTalk and GFPGAN
+      - name: Set up LivePortrait, MuseTalk and the small models
         run: |
           bash talking_head/setup.sh "$TH_ROOT" | tee "$RUNNER_TEMP/setup.out"
-          grep -E '^(LP_SRC|MUSE_SRC|GFPGAN_WEIGHTS)=' "$RUNNER_TEMP/setup.out" >> "$GITHUB_ENV"
-          python -c "from torchaudio.pipelines import MMS_FA as b; b.get_model()" > /dev/null
+          grep -E '^(LP_SRC|MUSE_SRC|FACE_DETECTOR|SHARPEN_WEIGHTS)=' "$RUNNER_TEMP/setup.out" >> "$GITHUB_ENV"
+          python -c "from torchaudio.pipelines import WAV2VEC2_ASR_BASE_960H as b; b.get_model()" > /dev/null
 
       - name: Draw the line
         run: |
@@ -257,7 +260,8 @@ jobs:
           git push -q origin "HEAD:$branch"
 
   pr:
-    # One pull request in the voice repo for every pack this run made.
+    # One pull request in the voice repo for every pack this run made. A draft: new
+    # faces take the place of finished ones only after somebody has looked at them.
     needs: pack
     if: always() && github.event_name != 'pull_request' && needs.pack.result != 'skipped'
     runs-on: ubuntu-latest
@@ -277,7 +281,7 @@ jobs:
           [ "$n" -gt 0 ] || { echo "no packs were made"; exit 1; }
           note=""
           [ "$left" -eq 0 ] || note=" Some line folders ($STYLE.lines) are still on the branch because a member's merge failed; they must be removed before merging."
-          gh api -X POST "repos/$VOICE_REPO/pulls" -f head="$branch" -f base=main \
+          gh api -X POST "repos/$VOICE_REPO/pulls" -f head="$branch" -f base=main -F draft=true \
             -f title="Face packs ($STYLE): $n members" \
             -f body="Talking-face pictures made by factory face_pack.yml (run ${GITHUB_RUN_ID}): per member shared mouth pictures, base and eye pictures, and a timing file per line drawn from the member's own voice. Members with no voice yet have pictures only.${note} Voice files are unchanged." \
             --jq .html_url | tee -a "$GITHUB_STEP_SUMMARY"

@@ -9,13 +9,13 @@ still base picture, with eye pictures for blinks.
 
 `make_face_pack.sh <portrait> <voice> <text> <out dir> [normal|clear]`
 
-1. `align.py`: lines the text up with the voice (torchaudio MMS_FA).
+1. `align.py`: lines the text up with the voice (torchaudio wav2vec2 base 960h, English).
 2. `still_head.py` + `lpcore.py`: LivePortrait draws the face with the head held
    still; only jaw and lips move (letters pick the shape, loudness sets how open).
    `clear` is the Grade R-3 mouth: wider, rounder, held longer.
 3. MuseTalk v1.5 redraws the lips from the voice.
-4. `sharpen.py`: GFPGAN v1.4 sharpens the lower face only, so the mouth is not
-   blurry when shown large.
+4. `sharpen.py`: MuseTalk smears the lower face, so Real-ESRGAN sharpens the lips and
+   teeth, and round them the portrait's own fine detail (beard, moles, pores) comes back.
 5. `face_pack.py`: keeps the distinct mouth pictures (cut below the nostrils),
    a median base picture, eye pictures (open, half, shut) and `timing.json`.
 
@@ -59,13 +59,27 @@ yet). Each line is its own job, since a line takes about an hour on a GitHub
 runner; a last job per member merges the lines. Nothing is committed here.
 Logs carry names, counts and sizes only.
 
-**Speed:** about 6 s of CPU per frame (LivePortrait ~3.5 s, GFPGAN ~2.8 s,
-plus MuseTalk), so roughly 15-25 minutes per 6-second line in the sandbox and
-about an hour on a GitHub runner.
+**Speed:** roughly 40 to 60 minutes for an 8-second line on a GitHub runner, about
+a second a frame of it for the sharpening.
 
-**Engines** (pinned in `setup.sh`):
-- LivePortrait (KwaiVGI); face detector InsightFace buffalo_l.
-- MuseTalk v1.5 (TMElyralab); its mmpose face finder is replaced by
-  `musetalk_preprocessing.py`, because mmpose does not build on current Python.
-- GFPGAN v1.4 (Apache-2.0), installed without basicsr; `sharpen.py` loads its
-  network files directly.
+**Engines and their licences.** Supacharge is a paid school, so every model here,
+code *and* weights, must allow business use. Read the maker's own licence for the
+weights before adding one (read for these on 2 January 2027):
+
+| What | Used for | Licence of the weights |
+|---|---|---|
+| Google BlazeFace, from MediaPipe's `face_landmarker.task` | finds the face (`face_finder.py`) | Apache-2.0 (its model card) |
+| LivePortrait (KwaiVGI), with its `landmark.onnx` | draws the face; 203 points on it | MIT, without InsightFace's models |
+| MuseTalk v1.5 (TMElyralab) | the lips | MIT, "for any purpose, even commercially"; taught on HDTF, which is CC BY 4.0 |
+| sd-vae-ft-mse, whisper-tiny | inside MuseTalk | MIT |
+| Real-ESRGAN `realesr-general-x4v3` and `-wdn-x4v3` | sharpens the mouth (`sharpen.py`) | BSD-3-Clause |
+| wav2vec2 base 960h (torchaudio) | times the letters (`align.py`) | MIT |
+
+Not to come back, whatever a guide says: InsightFace `buffalo_l` (research only),
+torchaudio `MMS_FA` (CC-BY-NC), MuseTalk's face-parse weights (taught on CelebAMask-HQ,
+non-commercial), GFPGAN (names StyleGAN2 and DFDNet parts, non-commercial), CodeFormer
+(non-commercial). `setup.sh` removes InsightFace's folder from LivePortrait, so a step that
+asks for it stops with an error. `test_licences.py` looks for these names.
+
+MuseTalk's own mmpose face finder and face-parse network are replaced by
+`musetalk_preprocessing.py` and `face_parsing.py`, which ask `face_finder.py`.
