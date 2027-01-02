@@ -1,14 +1,18 @@
-"""Sharpen the mouth of a talking-face clip with Real-ESRGAN (BSD-3-Clause, code and weights).
+"""Sharpen the lower face of a talking-face clip, without any face-drawing model.
 
-MuseTalk draws lips at 256x256, so they look soft when the face is shown large.
-Each frame: find the face's points, draw the lower face again larger and sharper,
-bring it back to size, and paste back ONLY the mouth and chin with a soft mask, so the
-eyes and identity stay exactly as LivePortrait drew them.
+MuseTalk draws lips at 256x256 and smears everything round them: a beard looks painted.
+  - The lips and teeth: Real-ESRGAN (BSD-3-Clause, code and weights) draws them larger
+    and sharper, and they come back to size.
+  - Round the lips: the fine detail (hairs, pores) of LivePortrait's own frame, which
+    still holds the portrait's, is laid over MuseTalk's colours and shapes.
+Only the mouth and chin change, with a soft edge; eyes and identity stay exactly as
+LivePortrait drew them.
 
 GFPGAN did this until January 2027; its licence names two parts by others that are for
 non-commercial use only.
 
-  python sharpen.py in.mp4 out.mp4
+  python sharpen.py lips.mp4 out.mp4 face.mp4
+<face.mp4> is LivePortrait's clip that the lips were drawn on, frame for frame.
 Needs LP_SRC and FACE_DETECTOR (face_finder.py) and SHARPEN_WEIGHTS (setup.sh)."""
 import os, sys, time
 import numpy as np, cv2, torch
@@ -61,28 +65,48 @@ def mouth_mask():
     return cv2.GaussianBlur(m, (0, 0), 18)
 
 
-def main(src, dst):
+LIPS = list(range(48, 84))      # the outer edge of the lips in the 203 points
+
+
+def lips_mask(shape, faces):
+    """1 where either frame has lips: their old and new edges must not both show."""
+    m = np.zeros(shape[:2], np.float32); wide = 0
+    for f in faces:
+        p = f['landmark_2d_106'][LIPS]; wide = max(wide, np.ptp(p[:, 0]))
+        cv2.fillPoly(m, [cv2.convexHull(p.round().astype(np.int32))], 1.)
+    r = max(3, int(wide * .09)); k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    return cv2.GaussianBlur(cv2.dilate(m, k), (0, 0), r * .45)
+
+
+def fine(bgr, s):
+    x = bgr.astype(np.float32); return x - cv2.GaussianBlur(x, (0, 0), s)
+
+
+def main(src, dst, drawn_on):
     torch.set_num_threads(int(os.environ.get('TORCH_THREADS', os.cpu_count() or 4)))
     fa = FaceAnalysisDIY(); net = load(os.environ['SHARPEN_WEIGHTS']); mask = mouth_mask()
-    cap = cv2.VideoCapture(src); fps = cap.get(cv2.CAP_PROP_FPS)
+    cap, own = cv2.VideoCapture(src), cv2.VideoCapture(drawn_on); fps = cap.get(cv2.CAP_PROP_FPS)
     W, H = int(cap.get(3)), int(cap.get(4))
     out = cv2.VideoWriter(dst, cv2.VideoWriter_fourcc(*'mp4v'), fps, (W, H))
     n = 0; t0 = time.time()
     while True:
-        ok, f = cap.read()
+        (ok, f), (ok2, g) = cap.read(), own.read()
         if not ok:
             break
-        faces = fa.get(f)
-        if faces:
-            A, _ = cv2.estimateAffinePartial2D(faces[0]['kps'].astype(np.float32), FFHQ5, method=cv2.LMEDS)
+        there, before = fa.get(f), fa.get(g) if ok2 else []
+        if there and before:
+            A, _ = cv2.estimateAffinePartial2D(there[0]['kps'].astype(np.float32), FFHQ5, method=cv2.LMEDS)
             mb = cv2.warpAffine(mask, cv2.invertAffineTransform(A), (W, H))
-            ys, xs = np.nonzero(mb > .002); y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-            m = mb[y0:y1, x0:x1, None]; part = f[y0:y1, x0:x1]
-            f[y0:y1, x0:x1] = (part * (1 - m) + sharpen(net, part) * m).clip(0, 255).astype(np.uint8)
+            lips = lips_mask(f.shape, (there[0], before[0]))[..., None]
+            s = W / 160.                               # finer than this is hair and skin, coarser is shape
+            r = (f + fine(g, s) - fine(f, s)) * (1 - lips)
+            ys, xs = np.nonzero(lips[..., 0] > .002); y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+            r[y0:y1, x0:x1] += sharpen(net, f[y0:y1, x0:x1]) * lips[y0:y1, x0:x1]
+            f = (f * (1 - mb[..., None]) + r * mb[..., None]).clip(0, 255).astype(np.uint8)
         out.write(f); n += 1
     out.release()
     print(f'sharpened {n} frames, {(time.time() - t0) / max(n, 1):.1f} s/frame')
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:4])

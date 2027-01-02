@@ -22,6 +22,6 @@ printf 'task_0:\n  video_path: "%s"\n  audio_path: "%s"\n' "$work/face.mp4" "$wo
     --version v15 --batch_size 4 --output_vid_name lips.mp4 ) > "$work/muse.log" 2>&1 || true
 lips="$work/muse/v15/lips.mp4"
 if [ ! -s "$lips" ]; then tail -20 "$work/muse.log"; echo "MuseTalk pass failed" >&2; exit 1; fi
-python "$here/sharpen.py" "$lips" "$work/sharp.mp4"
+python "$here/sharpen.py" "$lips" "$work/sharp.mp4" "$work/face.mp4"
 if [ -n "${KEEP_CLIPS:-}" ]; then mkdir -p "$KEEP_CLIPS"; cp "$work/face.mp4" "$lips" "$work/sharp.mp4" "$work/letters.json" "$KEEP_CLIPS/"; fi
 rm -rf "$out"; python "$here/face_pack.py" "$work/sharp.mp4" "$out" --params "$work/frames/params.npy"
