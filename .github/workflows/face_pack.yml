@@ -4,7 +4,7 @@ name: Face pack
 # shared set of mouth pictures, a base picture and eye pictures, plus a small
 # timing file per greeting / sign-off (tutors) or intro / sign-off / handover
 # line (hosts). The app shows these full screen while the line's audio plays.
-# Code: talking_head/ (still-head LivePortrait, MuseTalk lips, GFPGAN mouth
+# Code: talking_head/ (still-head LivePortrait, MuseTalk lips, Real-ESRGAN mouth
 # sharpening, face_pack.py, pack_persona.py, plan_faces.py). CPU only.
 #
 # Each line is drawn from the member's own voice, so the mouth follows exactly
@@ -76,6 +76,9 @@ jobs:
       personas: ${{ steps.p.outputs.personas }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Only models that allow business use
+        run: python3 -m unittest discover -s talking_head -p 'test_*.py'
 
       - id: p
         env:
@@ -166,11 +169,11 @@ jobs:
             ${{ env.HF_HOME }}/hub
           key: talking-head-${{ hashFiles('talking_head/setup.sh') }}
 
-      - name: Set up LivePortrait, MuseTalk and GFPGAN
+      - name: Set up LivePortrait, MuseTalk and the small models
         run: |
           bash talking_head/setup.sh "$TH_ROOT" | tee "$RUNNER_TEMP/setup.out"
-          grep -E '^(LP_SRC|MUSE_SRC|GFPGAN_WEIGHTS)=' "$RUNNER_TEMP/setup.out" >> "$GITHUB_ENV"
-          python -c "from torchaudio.pipelines import MMS_FA as b; b.get_model()" > /dev/null
+          grep -E '^(LP_SRC|MUSE_SRC|FACE_DETECTOR|SHARPEN_WEIGHTS)=' "$RUNNER_TEMP/setup.out" >> "$GITHUB_ENV"
+          python -c "from torchaudio.pipelines import WAV2VEC2_ASR_BASE_960H as b; b.get_model()" > /dev/null
 
       - name: Draw the line
         run: |

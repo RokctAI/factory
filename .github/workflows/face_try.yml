@@ -8,22 +8,13 @@ env:
   HF_HUB_DISABLE_TELEMETRY: '1'
   TH_ROOT: /home/runner/.talking_head
 jobs:
-  draw:
+  sharp:
     runs-on: ubuntu-latest
     timeout-minutes: 200
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {persona: tutor_001, line: greetings/01, who: tutor_001}
-          - {persona: tutor_002, line: greetings/01, who: tutor_001}
-          - {persona: assistant_001, line: greetings/01, who: tutor_001}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: {repository: RokctAI/agent, token: '${{ secrets.MONOREPO_PAT }}', path: .agent, persist-credentials: false, sparse-checkout-cone-mode: false, sparse-checkout: '/lms/team/'}
-      - uses: actions/checkout@v4
-        with: {repository: RokctAI/lessons, token: '${{ secrets.MONOREPO_PAT }}', path: .voices, persist-credentials: false, sparse-checkout-cone-mode: false, sparse-checkout: '/voices/team/tutors/CAPS/tutor_001/greetings/'}
+        with: {repository: RokctAI/lessons, ref: rokct/project-thread-muljym, token: '${{ secrets.MONOREPO_PAT }}', path: .try, persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.11', cache: pip, cache-dependency-path: talking_head/requirements.txt}
       - name: Install
@@ -33,19 +24,13 @@ jobs:
           python -m pip install -q -r talking_head/requirements.txt
           bash talking_head/setup.sh "$TH_ROOT" | tee "$RUNNER_TEMP/setup.out"
           grep -E '^[A-Z_]+=' "$RUNNER_TEMP/setup.out" >> "$GITHUB_ENV"
-      - name: Draw
-        run: |
-          set +x
-          portrait=$(python talking_head/line_text.py --portrait .agent ${{ matrix.persona }})
-          files=$(python talking_head/line_text.py .agent .voices/voices ${{ matrix.who }} ${{ matrix.line }} "$RUNNER_TEMP/t.txt")
-          export KEEP_CLIPS="$RUNNER_TEMP/out/clips"; s=$(date +%s)
-          bash talking_head/make_face_pack.sh "$portrait" "${files##*$'\t'}" "$RUNNER_TEMP/t.txt" "$RUNNER_TEMP/out/pack" normal
-          echo "took $(( $(date +%s) - s ))s"
+      - name: Sharpen
+        run: python talking_head/try_sharp.py .try/face-try "$RUNNER_TEMP/out"
       - name: Keep in the private voice repo
         if: always()
         env: {GH_TOKEN: '${{ secrets.MONOREPO_PAT }}'}
         run: |
-          b=rokct/project-thread-muljym; d=face-try/draw-$GITHUB_RUN_NUMBER-${{ matrix.persona }}
+          b=rokct/project-thread-muljym; d=face-try/sharp-$GITHUB_RUN_NUMBER
           mkdir "$RUNNER_TEMP/k"; cd "$RUNNER_TEMP/k"; git init -q; git config user.name rokct-factory; git config user.email factory@users.noreply.github.com
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/RokctAI/lessons.git"
           if git fetch -q --depth 1 origin "$b" 2>/dev/null; then git checkout -q -b "$b" FETCH_HEAD; else git checkout -q -b "$b"; fi
