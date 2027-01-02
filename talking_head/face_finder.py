@@ -6,7 +6,7 @@
 
 It stands in for InsightFace's buffalo_l, whose models are for non-commercial
 research only. setup.sh copies it over LivePortrait's src/utils/face_analysis_diy.py,
-so LivePortrait, MuseTalk's box, sharpen.py and face_pack.py all ask this one finder.
+so LivePortrait asks this finder.
 No package beyond opencv and onnxruntime. Needs LP_SRC and FACE_DETECTOR (setup.sh)."""
 import os
 import numpy as np, cv2

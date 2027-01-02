@@ -1,13 +1,14 @@
-"""Draw a talking line as one moving face: head, eyes, brows, cheeks, jaw and lips together,
-instead of a mouth laid on a still photo.
+"""Draw a talking line as one moving face: head, eyes, brows, cheeks, jaw, beard and lips together.
 
 Ditto (Ant Group, Apache-2.0) turns the voice into movement; LivePortrait (MIT) draws the
 portrait with that movement. Of Ditto only its movement model and its ear (HuBERT) are
 loaded; its InsightFace parts are never fetched.
 
   python whole_face.py --portrait card.webp --wav voice16k.wav --letters letters.json --out dir
-      [--lips 1.15] [--head 1.0] [--face 0.5] [--seed 1] [--close 1] [--detail 1]
-Writes dir/f_00000.png ... (25 a second, head-and-shoulders 3:4) and dir/motion.npz.
+      [--lips .95] [--head .85] [--face .8] [--seed 5] ...
+The settings stand as Ray chose them on 2 January 2027 ("2 it is then").
+Writes dir/f_00000.png ... (25 a second, head-and-shoulders 3:4), dir/base.png, the same
+cut of the portrait itself, and dir/motion.npz. The first and the last frame are the portrait.
 Needs LP_SRC, FACE_DETECTOR (setup.sh), DITTO_SRC and DITTO_WEIGHTS."""
 import os, sys, json, pickle, argparse, time
 import numpy as np, cv2, torch, soundfile as sf
@@ -127,8 +128,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--portrait', required=True); ap.add_argument('--wav', required=True)
     ap.add_argument('--letters', required=True); ap.add_argument('--out', required=True)
-    ap.add_argument('--lips', type=float, default=1.15); ap.add_argument('--head', type=float, default=1.)
-    ap.add_argument('--face', type=float, default=.5); ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--lips', type=float, default=.95); ap.add_argument('--head', type=float, default=.85)
+    ap.add_argument('--face', type=float, default=.8); ap.add_argument('--seed', type=int, default=5)
     ap.add_argument('--close', type=float, default=1.); ap.add_argument('--detail', type=float, default=1.)
     ap.add_argument('--calm', type=float, default=.5); ap.add_argument('--calm-close', type=float, default=.8)
     ap.add_argument('--body', type=float, default=1.)
