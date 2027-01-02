@@ -48,16 +48,34 @@ def main():
         m &= 1 - cv2.dilate(lips, np.ones((5, 5), np.uint8))
         fl_.append(float(np.abs(back.astype(np.float32) - G[i])[m > 0].mean())); soft.append(float(cv2.Laplacian(G[i].astype(np.float32), cv2.CV_32F)[m > 0].std()))
     r['beard_flicker'] = float(np.mean(fl_)); r['beard_fine'] = float(np.mean(soft))
+    say = lambda q: print(json.dumps({k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()}), flush=True)
+    say(r)
     if os.environ.get('SYNCNET_SRC'):
-        r.update(judge(F, P, y))
-    print(json.dumps({k: round(v, 3) if isinstance(v, float) else v for k, v in r.items()}))
+        say(dict(name=a.name, **judge(F, P, y)))
+
+
+class TensorsOnly:
+    """torch.load for SyncNet's old file format, letting through tensors and nothing that runs code."""
+    import pickle as _p
+    PickleError, UnpicklingError = _p.PickleError, _p.UnpicklingError
+
+    class Unpickler(_p.Unpickler):
+        def find_class(self, module, name):
+            if (module, name) == ('collections', 'OrderedDict') or (module == 'torch._utils' and name.startswith('_rebuild_tensor')) \
+                    or (module in ('torch', 'torch.cuda') and name.endswith('Storage')):
+                return super().find_class('torch' if module == 'torch.cuda' else module, name)
+            raise TensorsOnly.UnpicklingError(f'{module}.{name} is not allowed')
+
+    @classmethod
+    def load(cls, f, **k):
+        return cls.Unpickler(f, **k).load()
 
 
 def judge(F, P, y):
     import torch
     from python_speech_features import mfcc
     sys.path.insert(0, os.environ['SYNCNET_SRC']); from SyncNetModel import S
-    net = S(num_layers_in_fc_layers=1024); net.load_state_dict(torch.load(os.environ['SYNCNET_WEIGHTS'], map_location='cpu', weights_only=True)); net.eval()
+    net = S(num_layers_in_fc_layers=1024); net.load_state_dict(torch.load(os.environ['SYNCNET_WEIGHTS'], map_location='cpu', weights_only=False, pickle_module=TensorsOnly)); net.eval()
     lo, hi = P.min(1), P.max(1); hi_, lo_ = np.median(hi, 0), np.median(lo, 0)
     lo_[1] -= .25 * (hi_[1] - lo_[1]); bs = max(hi_ - lo_) / 2; mx, my = (hi_ + lo_) / 2; cs = .4
     im = []
