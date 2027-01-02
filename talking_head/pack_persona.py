@@ -13,9 +13,14 @@ pictures are kept; draw the real lines once the member has a voice.
 <lines_dir> holds <category>/<line>/ folders made by face_pack.py. Writes:
   <face_dir>/base.webp, eyes_open|half|shut.webp, m000.webp ...
   <face_dir>/face.json                    size, mouth_box, eyes_box, line list
-  <face_dir>/<category>/<line>.json       fps, mouth (picture per frame), blinks"""
+  <face_dir>/<category>/<line>.json       fps, mouth (picture per frame), blinks
+  <face_dir>/made_with.json               drawn with the tools of README.md, which all
+                                          allow business use; the server gives a pupil
+                                          no set without this file"""
 import os, sys, json, glob, shutil, argparse
 import numpy as np, cv2
+
+TOOLS = '2027-01'   # README.md, "Engines and their licences"; move it when that table changes
 
 
 def feather(h, w, r=10):
@@ -81,6 +86,7 @@ def main():
     json.dump({'size': t0['size'], 'mouth_box': box, 'eyes_box': t0['eyes_box'], 'base': 'base.webp',
                'eyes': {k: f'eyes_{k}.webp' for k in ('open', 'half', 'shut')}, 'mouth_pictures': len(kept),
                'mouth_shapes': shapes, 'lines': [] if a.no_lines else lines}, open(os.path.join(a.face_dir, 'face.json'), 'w'), indent=1)
+    json.dump({'tools': TOOLS}, open(os.path.join(a.face_dir, 'made_with.json'), 'w'))
     kb = sum(os.path.getsize(p) for p in glob.glob(os.path.join(a.face_dir, '**', '*'), recursive=True)
              if os.path.isfile(p)) / 1024
     print(f'{len(lines)} lines -> {len(kept)} shared mouth pictures, {kb:.0f} KB in all')
