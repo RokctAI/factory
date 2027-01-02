@@ -12,7 +12,8 @@ import os
 import numpy as np, cv2
 
 # LivePortrait's 203 points: eye corners and lids, mouth corners, nose tip
-L_EYE, R_EYE, MOUTH = [0, 6, 12, 18], [24, 30, 36, 42], [48, 66]
+L_EYE, R_EYE, NOSE, MOUTH = [0, 6, 12, 18], [24, 30, 36, 42], 201, [48, 66]
+JAW, NOSE_EDGE = list(range(108, 145)), list(range(185, 197))   # ear to ear; round the nose and its wings
 SIZE = 128                      # BlazeFace short range
 
 
@@ -104,8 +105,7 @@ class FaceAnalysisDIY:
             lm[L_EYE], lm[R_EYE], lm[MOUTH] = left, right, p6[3]
             for _i in range(3):
                 lm = np.asarray(self.points.run(rgb, lm), np.float32)
-            nose = p6[2]
-            kps = np.stack([lm[L_EYE].mean(0), lm[R_EYE].mean(0), nose, lm[MOUTH[0]], lm[MOUTH[1]]])
+            kps = np.stack([lm[L_EYE].mean(0), lm[R_EYE].mean(0), lm[NOSE], lm[MOUTH[0]], lm[MOUTH[1]]])
             faces.append(FoundFace(bbox=np.asarray(box, np.float32), kps=kps, det_score=score, landmark_2d_106=lm))
         faces.sort(key=lambda f: -float((f['bbox'][2:] - f['bbox'][:2]).prod()))
         return faces[:max_face_num] if max_face_num else faces
