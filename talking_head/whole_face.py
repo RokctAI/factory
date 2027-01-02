@@ -97,6 +97,15 @@ def closures(letters, y, n):
     return w, at
 
 
+def body(im, t, head, neck):
+    """The shoulders live too: they breathe, and follow the head a little (`head`: its way from rest,
+    in pixels). Nothing above `neck` (a row) moves, so the face stays as it was drawn."""
+    h, w = im.shape[:2]; gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    k = np.clip((gy - neck) / (h * .16), 0, 1); k = k * k * (3 - 2 * k)
+    up = h * (.0022 * np.sin(2 * np.pi * t / 3.9) + .0009 * np.sin(2 * np.pi * t / 9.1 + 1)) - head[1] * .12
+    return cv2.remap(im, gx - k * head[0] * .22, gy + k * up, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--portrait', required=True); ap.add_argument('--wav', required=True)
@@ -104,6 +113,7 @@ def main():
     ap.add_argument('--lips', type=float, default=1.15); ap.add_argument('--head', type=float, default=1.)
     ap.add_argument('--face', type=float, default=.5); ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--close', type=float, default=1.); ap.add_argument('--detail', type=float, default=1.)
+    ap.add_argument('--body', type=float, default=1.)
     ap.add_argument('--steps', type=int, default=50); ap.add_argument('--width', type=int, default=480)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True); t0 = time.time()
     from lpcore import Face
@@ -126,6 +136,15 @@ def main():
     own = cv2.resize(f.crop['img_crop'], (512, 512)).astype(np.float32)
     grey = lambda im: cv2.cvtColor(im, cv2.COLOR_RGB2GRAY)
     draw = lambda xd: f.w.parse_output(f.w.warp_decode(f.f3d, f.x_s, xd)['out'])[0]
+    # the chin's row and how far the head goes, in the picture's own pixels (the shoulders follow late)
+    chin = f.crop.get('lmk_crop'); M = f.crop['M_c2o']
+    chin = float(np.asarray(chin)[:, 1].max()) if chin is not None else 380.
+    neck = ((M[:2, :2] @ np.array([256., chin]) + M[:2, 2])[1] - y0) * H / (y1 - y0) + H * .02
+    px = np.linalg.norm(M[:2, 0]) * 512 * W / (x1 - x0)
+    way = np.stack([dpose[:, 1] * -.002 * px * a.head, dpose[:, 0] * .002 * px * a.head], 1); past = way[0].copy(); slow = []
+    for v in way:
+        past = past * .8 + v * .2; slow.append(past.copy())
+    way = np.stack(slow)
     with torch.no_grad():
         rest = draw(f.w.stitching(f.x_s, f.x_s.clone())); missing = own - rest.astype(np.float32)   # what the drawing lost of the portrait
         flow_of = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM); past = None
@@ -137,7 +156,7 @@ def main():
                 kp['exp'][0, j, 0] += yaw * .26 * .00085; kp['exp'][0, j, 1] += pitch * .28 * -.001
             for k, v in zip(('pitch', 'yaw', 'roll'), dpose[i, :3]): kp[k] = f.kp[k] + float(v * a.head)
             kp['t'] = f.kp['t'].clone(); kp['t'][0, :2] += torch.tensor(dpose[i, 3:5] * a.head, dtype=torch.float32)
-            kp['scale'] = f.kp['scale'] + float(dpose[i, 5] * a.head)
+            kp['scale'] = f.kp['scale'] + float(dpose[i, 5] * a.head * .5)   # half: leaning in, not growing
             im = draw(f.w.stitching(f.x_s, f.w.transform_keypoint(kp)))
             if a.detail:
                 # the portrait's own fine detail (beard, pores) rides on the moving skin: where did each spot come from?
@@ -148,7 +167,10 @@ def main():
                 sure = np.clip(1.6 - cv2.GaussianBlur(cv2.dilate(off, np.ones((5, 5))), (0, 0), 3) / 22, 0, 1)[..., None]
                 im = (im + a.detail * sure * cv2.remap(missing, mx, my, cv2.INTER_LINEAR)).clip(0, 255).astype(np.uint8)
             full = paste_back(im, f.crop['M_c2o'], f.img, f.mask)[y0:y1, x0:x1]
-            cv2.imwrite(os.path.join(a.out, f'f_{i:05d}.png'), cv2.cvtColor(cv2.resize(full, (W, H), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR))
+            full = cv2.resize(full, (W, H), interpolation=cv2.INTER_AREA)
+            if a.body:
+                full = body(full, i / FPS, way[i] * a.body, neck)
+            cv2.imwrite(os.path.join(a.out, f'f_{i:05d}.png'), cv2.cvtColor(full, cv2.COLOR_RGB2BGR))
     print(f'drawn: {n} frames, {(time.time() - t0) / n:.1f} s a frame in all, {len(at)} closures, {len(when)} blinks')
 
 
