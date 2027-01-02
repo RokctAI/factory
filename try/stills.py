@@ -40,13 +40,12 @@ def edit(self, aaa=0, eee=0, woo=0, smile=0, blink=0, brow=0, look_x=0, look_y=0
 
 MOODS = {
   'calm': {},
-  'board_a': dict(yaw=10, pitch=4, look_x=6, look_y=-5), 'board_b': dict(yaw=-10, pitch=4, look_x=-6, look_y=-5),
-  'board_a2': dict(yaw=15, pitch=6, look_x=10, look_y=-7), 'board_b2': dict(yaw=-15, pitch=6, look_x=-10, look_y=-7),
-  'smile': dict(smile=.6, brow=2), 'smile2': dict(smile=1.0, brow=4, pitch=-2),
-  'think': dict(look_x=7, look_y=8, yaw=5, roll=3, pitch=-3, brow=-4), 'think2': dict(look_x=-8, look_y=9, yaw=-7, roll=-4, pitch=-4, brow=5),
-  'nod': dict(pitch=7, look_y=4, smile=.3), 'nod2': dict(pitch=10, look_y=7, smile=.4),
-  'listen': dict(roll=5, brow=5, smile=.2, yaw=3), 'listen2': dict(roll=-7, brow=7, smile=.3, yaw=-4, pitch=-2),
-  'pleased': dict(smile=.9, brow=7, pitch=-4, eee=3),
+  'board': dict(yaw=12, pitch=5, look_x=-9, look_y=-5), 'board_strong': dict(yaw=17, pitch=7, look_x=-12, look_y=-7),
+  'smile': dict(smile=.9, brow=3, pitch=-1),
+  'think': dict(look_x=9, look_y=9, yaw=-8, roll=-4, pitch=-4, brow=5), 'think_b': dict(look_x=-9, look_y=9, yaw=8, roll=4, pitch=-4, brow=5),
+  'nod': dict(pitch=10, look_y=7, smile=.4),
+  'listen': dict(roll=7, brow=6, smile=.25, yaw=4, look_x=-3), 'listen_b': dict(roll=-8, brow=7, smile=.3, yaw=-4, pitch=-2, look_x=3),
+  'pleased': dict(smile=1.1, brow=7, pitch=-4, eee=3),
 }
 f = Face(sys.argv[1]); out = sys.argv[2]; os.makedirs(out, exist_ok=True)
 x0, y0, x1, y1 = f.view_box(); W, H = 480, 640

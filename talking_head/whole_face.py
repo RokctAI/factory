@@ -158,7 +158,8 @@ def main():
     move = move * (1 - s * lip) + press * s + bl
     np.savez(os.path.join(a.out, 'motion.npz'), exp=move, pose=dpose, shut=shut, blinks=when, closures=np.array([m for _, m in at]))
     x0, y0, x1, y1 = f.view_box(); W = a.width // 2 * 2; H = int(W * 4 / 3) // 2 * 2
-    cv2.imwrite(os.path.join(a.out, 'base.png'), cv2.cvtColor(cv2.resize(f.img[y0:y1, x0:x1], (W, H), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR))
+    still = cv2.resize(f.img[y0:y1, x0:x1], (W, H), interpolation=cv2.INTER_AREA); touch = ends(n, 3, 5)
+    cv2.imwrite(os.path.join(a.out, 'base.png'), cv2.cvtColor(still, cv2.COLOR_RGB2BGR))
     own = cv2.resize(f.crop['img_crop'], (512, 512)).astype(np.float32)
     grey = lambda im: cv2.cvtColor(im, cv2.COLOR_RGB2GRAY)
     draw = lambda xd: f.w.parse_output(f.w.warp_decode(f.f3d, f.x_s, xd)['out'])[0]
@@ -200,6 +201,8 @@ def main():
             full = cv2.resize(full, (W, H), interpolation=cv2.INTER_AREA)
             if a.body:
                 full = body(full, i / FPS, way[i] * sway[i] * a.body, neck, sway[i] * a.body)
+            k = touch[i]
+            full = (full * k + still * (1 - k)).round().astype(np.uint8) if k < 1 else full   # the last step onto the portrait
             cv2.imwrite(os.path.join(a.out, f'f_{i:05d}.png'), cv2.cvtColor(full, cv2.COLOR_RGB2BGR))
     print(f'drawn: {n} frames, {(time.time() - t0) / n:.1f} s a frame in all, {len(at)} closures, {len(when)} blinks')
 
