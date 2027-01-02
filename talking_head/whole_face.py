@@ -52,6 +52,7 @@ def movement(raw, wav, seed, steps):
     cond.setup({'x_s_info_lst': [raw], 'sc': raw['kp'].flatten()}, d['emo'], eye_f0_mode=False, ch_info=d['ch_info'])
     a2m = Audio2Motion(dict(model_path=f'{w}/ditto_pytorch/models/lmdm_v0.4_hubert.pth', device='cpu',
                             motion_feat_dim=265, audio_feat_dim=1103, seq_frames=80))
+    a2m.lmdm.model.device = 'cpu'                                             # it starts out as 'cuda', whatever it is told
     a2m.setup(cond.x_s_info_0, overlap_v2=d['overlap_v2'], fix_kp_cond=d['fix_kp_cond'], fix_kp_cond_dim=d['fix_kp_cond_dim'],
               sampling_timesteps=steps, online_mode=False, v_min_max_for_clip=d['v_min_max_for_clip'], smo_k_d=d['smo_k_d'])
     C = cond(heard, 0); seq = None
