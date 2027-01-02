@@ -13,7 +13,7 @@ import os, sys, json, pickle, argparse, time
 import numpy as np, cv2, torch, soundfile as sf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-FPS, QUIET = 25, 10                       # frames of silence put before the line: the face at rest
+FPS, QUIET, TAIL = 25, 10, 14             # frames of silence put before the line (the face at rest) and drawn after it
 LIPS, EYES = [6, 12, 14, 17, 19, 20], [11, 13, 15, 16, 18]
 
 
@@ -56,8 +56,8 @@ def movement(raw, wav, seed, steps):
     torch.manual_seed(seed); np.random.seed(seed)
     ear = Wav2Feat(w2f_cfg=dict(model_path=f'{w}/ditto_pytorch/aux_models/hubert_streaming_fix_kv.onnx', device='cpu'), w2f_type='hubert')
     y, sr = sf.read(wav, dtype='float32'); assert sr == 16000
-    n = int(np.ceil(len(y) / sr * FPS))
-    y = np.concatenate([np.zeros(QUIET * 640, np.float32), y, np.zeros(6400, np.float32)])
+    n = int(np.ceil(len(y) / sr * FPS)) + TAIL
+    y = np.concatenate([np.zeros(QUIET * 640, np.float32), y, np.zeros((TAIL + 8) * 640, np.float32)])
     heard = ear.wav2feat(y, 16000)
     cond = ConditionHandler(use_emo=True, use_sc=True, use_eye_open=True, use_eye_ball=True, seq_frames=80)
     cond.setup({'x_s_info_lst': [raw], 'sc': raw['kp'].flatten()}, d['emo'], eye_f0_mode=False, ch_info=d['ch_info'])
@@ -78,6 +78,12 @@ def movement(raw, wav, seed, steps):
     exp -= exp[rest].mean(0); pose -= pose[rest].mean(0)
     ratio = float(d['ch_info']['x_s_info_lst'][0]['scale'].reshape(-1)[0]) / float(raw['scale'].reshape(-1)[0])
     return exp[QUIET:QUIET + n] * ratio, pose[QUIET:QUIET + n] * np.array([ratio] * 3 + [1] * 3), np.asarray(d['delta_eye_arr']).reshape(-1, 21, 3), y[QUIET * 640:]
+
+
+def ends(n, lead, out):
+    """1 while the line is spoken, easing from 0 over the first `lead` frames and back to 0 over the last `out`:
+    every clip starts and stops on the portrait itself, which the app shows between lines."""
+    i = np.arange(n); k = np.clip(np.minimum(i / lead, (n - 1 - i) / out), 0, 1); return k * k * (3 - 2 * k)
 
 
 def blinks(n, eye, seed):
@@ -108,12 +114,12 @@ def closures(letters, y, n):
     return w, at
 
 
-def body(im, t, head, neck):
+def body(im, t, head, neck, breath):
     """The shoulders live too: they breathe, and follow the head a little (`head`: its way from rest,
     in pixels). Nothing above `neck` (a row) moves, so the face stays as it was drawn."""
     h, w = im.shape[:2]; gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
     k = np.clip((gy - neck) / (h * .16), 0, 1); k = k * k * (3 - 2 * k)
-    up = h * (.0022 * np.sin(2 * np.pi * t / 3.9) + .0009 * np.sin(2 * np.pi * t / 9.1 + 1)) - head[1] * .12
+    up = breath * h * (.0022 * np.sin(2 * np.pi * t / 3.9) + .0009 * np.sin(2 * np.pi * t / 9.1 + 1)) - head[1] * .12
     return cv2.remap(im, np.float32(gx - k * head[0] * .22), np.float32(gy + k * up), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
 
 
@@ -139,7 +145,10 @@ def main():
         e = raw['exp'].reshape(1, 21, 3).copy(); e[0, LIPS] *= 1 - rest_lips[0]; raw['exp'] = e.reshape(raw['exp'].shape)
     dexp, dpose, eye, y = movement(raw, a.wav, a.seed, a.steps)
     n = len(dexp); print(f'movement: {n} frames in {time.time() - t0:.0f}s', flush=True)
-    bl, when = blinks(n, eye, a.seed)
+    bl, when = blinks(n, eye, [a.seed, n])   # no two lines blink alike
+    calmer = ends(n, 6, 9)
+    speak, sway = ends(n, 4, TAIL - 4), ends(n, 15, TAIL + 8)
+    dexp *= speak[:, None, None]; dpose *= sway[:, None]
     shut, at = closures(json.load(open(a.letters)), y, n)
     gain = np.full((21, 1), a.face); gain[LIPS] = a.lips; gain[EYES] = 0
     move = dexp * gain
@@ -148,6 +157,7 @@ def main():
     move = move * (1 - s * lip) + press * s + bl
     np.savez(os.path.join(a.out, 'motion.npz'), exp=move, pose=dpose, shut=shut, blinks=when, closures=np.array([m for _, m in at]))
     x0, y0, x1, y1 = f.view_box(); W = a.width // 2 * 2; H = int(W * 4 / 3) // 2 * 2
+    cv2.imwrite(os.path.join(a.out, 'base.png'), cv2.cvtColor(cv2.resize(f.img[y0:y1, x0:x1], (W, H), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR))
     own = cv2.resize(f.crop['img_crop'], (512, 512)).astype(np.float32)
     grey = lambda im: cv2.cvtColor(im, cv2.COLOR_RGB2GRAY)
     draw = lambda xd: f.w.parse_output(f.w.warp_decode(f.f3d, f.x_s, xd)['out'])[0]
@@ -167,7 +177,7 @@ def main():
         for i in range(n):
             kp = dict(f.kp); own_exp = f.kp['exp'].clone(); push = 0
             if rest_lips:                                                     # from the portrait's smile into the calm mouth, and back at the end
-                k = float(np.clip(min((i + 1) / 7, (n - i) / 9), 0, 1)); k = k * k * (3 - 2 * k)
+                k = calmer[i]
                 own_exp[0, LIPS] *= 1 - rest_lips[0] * k; push = rest_lips[1] * k
             kp['exp'] = own_exp + torch.tensor(move[i][None], dtype=torch.float32)
             pitch, yaw = dpose[i, 0] * a.head, dpose[i, 1] * a.head
@@ -188,7 +198,7 @@ def main():
             full = paste_back(im, f.crop['M_c2o'], f.img, f.mask)[y0:y1, x0:x1]
             full = cv2.resize(full, (W, H), interpolation=cv2.INTER_AREA)
             if a.body:
-                full = body(full, i / FPS, way[i] * a.body, neck)
+                full = body(full, i / FPS, way[i] * sway[i] * a.body, neck, sway[i] * a.body)
             cv2.imwrite(os.path.join(a.out, f'f_{i:05d}.png'), cv2.cvtColor(full, cv2.COLOR_RGB2BGR))
     print(f'drawn: {n} frames, {(time.time() - t0) / n:.1f} s a frame in all, {len(at)} closures, {len(when)} blinks')
 

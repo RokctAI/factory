@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {repository: RokctAI/agent, token: '${{ secrets.MONOREPO_PAT }}', path: .agent, persist-credentials: false, sparse-checkout-cone-mode: false, sparse-checkout: '/lms/team/'}
       - uses: actions/checkout@v4
-        with: {repository: RokctAI/lessons, token: '${{ secrets.MONOREPO_PAT }}', path: .voices, persist-credentials: false, sparse-checkout-cone-mode: false, sparse-checkout: '/voices/team/tutors/CAPS/tutor_001/greetings/'}
+        with: {repository: RokctAI/lessons, token: '${{ secrets.MONOREPO_PAT }}', path: .voices, persist-credentials: false, sparse-checkout-cone-mode: false, sparse-checkout: '/voices/team/tutors/CAPS/tutor_001/'}
       - uses: actions/checkout@v4
         with: {repository: RokctAI/lessons, ref: rokct/project-thread-muljym, token: '${{ secrets.MONOREPO_PAT }}', path: .try, persist-credentials: false, sparse-checkout-cone-mode: false, sparse-checkout: '/face-try/in/'}
       - uses: actions/setup-python@v5
@@ -65,8 +65,8 @@ jobs:
             python talking_head/sync_check.py ".try/face-try/in/${{ matrix.measure }}" "$T/v.wav" "$T/out/letters.json" --name "${{ matrix.name }}" ${{ matrix.args }} | tee "$T/out/numbers.json"
           else
             ${{ matrix.env }} python talking_head/whole_face.py --portrait "$portrait" --wav "$T/v.wav" --letters "$T/out/letters.json" --out "$T/f" ${{ matrix.args }}
-            ffmpeg -v error -y -framerate 25 -i "$T/f/f_%05d.png" -i "$audio" -c:v libx264 -pix_fmt yuv420p -crf 12 -c:a aac -b:a 128k -shortest "$T/out/clip.mp4"
-            cp "$T/f/motion.npz" "$T/out/"
+            ffmpeg -v error -y -framerate 25 -i "$T/f/f_%05d.png" -i "$audio" -c:v libx264 -pix_fmt yuv420p -crf 12 -c:a aac -b:a 128k "$T/out/clip.mp4"
+            cp "$T/f/motion.npz" "$T/f/base.png" "$T/out/"
             python talking_head/sync_check.py "$T/out/clip.mp4" "$T/v.wav" "$T/out/letters.json" --name "${{ matrix.name }}" | tee "$T/out/numbers.json"
           fi
       - name: Keep in the private voice repo
